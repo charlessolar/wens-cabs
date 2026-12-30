@@ -56,6 +56,10 @@ try{
     await call('Page.navigate',{url:'http://localhost:5176/'});
     for(let i=0;i<50;i++){await sleep(200);if(await ev("!!document.querySelector('canvas')"))break;}
     await sleep(500);
+    assert.equal(await ev("!document.getElementById('title-screen').hidden"),true,'title screen opens');
+    await ev("document.activeElement && document.activeElement.blur()");
+    await key('Enter');
+    assert.equal(await ev("document.getElementById('title-screen').hidden"),true,'Enter starts from title');
   };
   const point=async text=>ev("(()=>{const e=[...document.querySelectorAll('.labels > *')].find(e=>!e.hidden&&e.textContent.startsWith("+
     JSON.stringify(text)+"));if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
@@ -224,6 +228,47 @@ try{
       fs.writeFileSync(process.env.SCREENSHOT.replace(/.png$/,'')+'-level'+level+'.png',Buffer.from(shot.result.data,'base64'));
     }
   }
+
+  // Select a whole route and move all of its cars with one order.
+  await call('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:'http://localhost:5176/?bookmark=3'});
+  await sleep(1200);
+  await key('P');
+  s=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
+  const grouped=s.routes.find(r=>fleet(s).filter(c=>c.route===r.id).length>1);
+  assert.ok(grouped,'bookmark has a route with several cars');
+  const movedIds=fleet(s).filter(c=>c.route===grouped.id).map(c=>c.id);
+  await ev("document.querySelector('[data-selectroute=\""+grouped.id+"\"]').click()");
+  await key('Q');await key('2');await key('3');
+  await key('P');await sleep(200);await key('P');
+  s=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
+  const destination=route(s,1,2);
+  assert.ok(destination,'route or garage order created a route');
+  assert.ok(movedIds.every(id=>s.cars.find(c=>c.id===id).route===destination.id),'all cars on the selected route moved together');
+  assert.ok(fleet(s).every(c=>!c.lend),'lending is not enabled by default');
+  console.log('Fleet: one route order moved '+movedIds.length+' cars together');
+
+  await ev("document.getElementById('save-title').click()");
+  assert.equal(await ev("!document.getElementById('title-screen').hidden"),true,'returns to title');
+  await ev("document.getElementById('continue').click()");
+  await key('P');await key('P');
+  const continued=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
+  assert.equal(continued.level,3);
+  assert.ok(Math.abs(continued.time-s.time)<1.5,'continued save keeps the time');
+  assert.deepEqual(fleet(continued).map(c=>c.route),fleet(s).map(c=>c.route));
+  console.log('Save: returned to title and continued the saved evening');
+
+  await ev("document.getElementById('save-title').click()");
+  continued.steps=continued.endAt*20-20; continued.time=continued.steps/20;
+  continued.clock=540+continued.time;
+  await ev("localStorage.setItem('wens-cabs-save',"+JSON.stringify(JSON.stringify(continued))+")");
+  await ev("document.getElementById('continue').click()");
+  await key('P');
+  await sleep(1800);
+  assert.equal(await ev("!document.getElementById('ending').hidden"),true,'practice shift reaches the ending');
+  await ev("document.getElementById('end-title').click()");
+  assert.equal(await ev("!document.getElementById('title-screen').hidden"),true,'ending returns to title');
+  console.log('Ending: finished a shift and returned to title');
 
   if(process.env.SCREENSHOT){
     const shot=await call('Page.captureScreenshot',{format:'png'});

@@ -2,7 +2,8 @@ import { FARES, LEVELS, PLACES, RULES, STEP, TIMES, VEHICLES, driverProfile } fr
 import type { Action, Car, Game, Party, Place, Route } from "./types";
 import * as R from "./riders";
 import { addCar, closeVenue, createBase, dist, load, people, random } from "./riders";
-import { betterEnd, buy, effectiveRoute, fleetOf, garageCapacity, otherEnd, pay, deliveryPay, routeDemand, serves, shareCars, tripCost, wageBill, wageInterval } from "./economy";
+import * as Fleet from "./fleet";
+import { betterEnd, buy, recallLoans, effectiveRoute, fleetOf, garageCapacity, otherEnd, pay, deliveryPay, routeDemand, serves, shareCars, tripCost, wageBill, wageInterval } from "./economy";
 import { charging, sweeping, updateEvents, recordLoss, whyMissed, largestLoss, clockLabel, eventText } from "./events";
 
 export type { Action, Game, Car, Party, Place, Route } from "./types";
@@ -116,7 +117,7 @@ export function startGame(seed = 1, level = 1): Game {
     }
     // Later bookmarks have already passed earlier additions.
     g.milestones.push(...[TIMES.follow, 300, TIMES.canal, TIMES.share, TIMES.announceBig, TIMES.big].map(String));
-    if (g.clock >= TIMES.festival) g.milestones.push(...[TIMES.festival, TIMES.marketClose, TIMES.marketClose - 20].map(String));
+    if (g.clock >= TIMES.festival) g.milestones.push(...[TIMES.festival, TIMES.marketClose, TIMES.marketClose - 30].map(String));
   } else if (g.clock >= TIMES.follow) {
     g.milestones.push("180");
   }
@@ -171,8 +172,11 @@ function performAction(g: Game, a: Action): boolean {
         r = { id: g.nextId++, from: a.from, to: a.to, fare: a.fare ?? desiredFare(g, a.from, a.to), keep: false, fareSince: g.time };
         g.routes.push(r);
       } else if (a.fare !== undefined) { if (r.fare !== a.fare) r.fareSince = g.time; r.fare = a.fare; }
+      g.lastRouteOrder = g.time;
       for (const c of cars) {
         c.route = r.id; c.loan = -1; c.dispatch = -1; c.assignedAt = g.time;
+        if (c.lend) delete c.lend;
+        if (c.prepared) delete c.prepared;
         if (!c.passengers.length && !c.parked) {
           if (c.at >= 0) c.wait = Math.min(c.wait, 0.1);
           else if (c.target !== r.from && c.target !== r.to) c.target = betterEnd(g, c, r);
@@ -193,16 +197,17 @@ function performAction(g: Game, a: Action): boolean {
     }
     case "fare": {
       if (g.mode === "fleet") return refuse(g, "This practice shift keeps its fares. Buy or park cars.");
-      const targets = g.routes.filter((r) => a.route === 0 || r.id === a.route);
+      const targets = g.routes.filter((r) => a.routes ? a.routes.includes(r.id) : a.route === 0 || r.id === a.route);
       if (!targets.length) return refuse(g, "Draw a route before setting its fare.");
       if (!FARES.includes(a.fare)) return refuse(g, "Choose a fare of $2, $4 or $6.");
       if (targets.every((r) => r.fare === a.fare)) return true;
       for (const r of targets) { if (r.fare !== a.fare) r.fareSince = g.time; r.fare = a.fare; }
+      g.lastFareAdvice = g.time;
       g.message = "Fare set to $" + a.fare + " per rider.";
       return true;
     }
     case "buy": {
-      const error = buy(g, a.kind, a.place, a.car);
+      const error = buy(g, a.kind, a.place, a.car, { route: a.route, garage: a.garage });
       if (error) return refuse(g, error);
       g.lastBuy = g.time;
       if (g.mode === "fleet") autoFleet(g, true);
@@ -224,8 +229,13 @@ function performAction(g: Game, a: Action): boolean {
     case "dispatch": {
       if (!valid(a.place)) return refuse(g, "Choose an open place for the free cars.");
       if (g.time < g.dispatchReady) return refuse(g, "Free cars can be sent again in " + Math.ceil(g.dispatchReady - g.time) + " s.");
-      const cars = fleetOf(g).filter((c) => !c.parked && !c.passengers.length);
-      if (!cars.length) return refuse(g, "No free cars to send.");
+      const free = fleetOf(g).filter((c) => !c.parked && !c.passengers.length);
+      const cars = free.filter((c) => {
+        if (!Fleet.festivalAssigned(g, c)) return true;
+        const r = g.routes.find((r) => r.id === c.route)!;
+        return r.from === a.place || r.to === a.place;
+      });
+      if (!cars.length) return refuse(g, free.length ? "Only festival cars are free; they stay at Festival Square." : "No free cars to send.");
       for (const c of cars) {
         c.dispatch = a.place;
         if (c.at !== a.place) sendTo(g, c, a.place);
@@ -254,14 +264,78 @@ function performAction(g: Game, a: Action): boolean {
         return refuse(g, "Draw between two different garages to share cars.");
       const i = g.links.findIndex(([x, y]) => (x === a.from && y === a.to) || (x === a.to && y === a.from));
       if (i >= 0) { g.links.splice(i, 1); g.message = "Garages no longer share cars on this link."; }
-      else { g.links.push([a.from, a.to]); g.message = "Garages linked. Empty cars will help busy routes."; }
+      else { g.links.push([a.from, a.to]); g.message = "Garages linked. Cars stay on your routes unless you allow lending."; }
+      recallLoans(g);
       return true;
     }
     case "keep": {
       const r = g.routes.find((r) => r.id === a.route);
       if (!r) return refuse(g, "Choose a route first.");
-      r.keep = !r.keep;
-      g.message = r.keep ? "This route keeps its cars." : "This route can lend cars.";
+      const cars = fleetOf(g).filter((c) => c.route === r.id);
+      const allow = !cars.some((c) => c.lend);
+      if (allow && g.clock < TIMES.share) return refuse(g, "Garages can share cars from " + clockLabel(TIMES.share) + ".");
+      r.keep = false;
+      for (const c of cars) { if (allow) c.lend = true; else delete c.lend; }
+      recallLoans(g);
+      g.message = allow ? "This route can lend cars to linked garages." : "This route keeps its cars.";
+      return true;
+    }
+    case "lend": {
+      if (a.allow && g.clock < TIMES.share) return refuse(g, "Garages can share cars from " + clockLabel(TIMES.share) + ".");
+      const cars = selectedCars(g, a);
+      if (!cars.length) return refuse(g, "Choose a route or garage.");
+      for (const c of cars) {
+        if (a.allow) {
+          c.lend = true;
+          const r = g.routes.find((r) => r.id === c.route);
+          if (r) r.keep = false;
+        } else delete c.lend;
+      }
+      recallLoans(g);
+      g.message = a.allow ? "Selected cars may be lent to linked garages." : "Selected cars keep their assigned routes.";
+      return true;
+    }
+    case "follow": {
+      if (g.mode === "fleet") return refuse(g, "This practice shift keeps its routes.");
+      const cars = selectedCars(g, a);
+      if (!cars.length) return refuse(g, "Choose a route or garage.");
+      if (a.allow && cars.some((c) => c.route < 0)) return refuse(g, "Draw a route for these cars first.");
+      for (const c of cars) {
+        if (a.allow) { c.follow = true; delete c.prepared; }
+        else delete c.follow;
+      }
+      g.message = a.allow ? "These cars will move together to busier groups when their route runs out of riders." :
+        "These cars will stay on the routes you drew.";
+      return true;
+    }
+    case "upgrade": {
+      const error = Fleet.upgrade(g, selectedCars(g, a));
+      return error ? refuse(g, error) : true;
+    }
+    case "invest": {
+      const error = Fleet.invest(g, a.kind, a.place);
+      return error ? refuse(g, error) : true;
+    }
+    case "prepare": {
+      if (g.mode === "fleet") return refuse(g, "This practice shift keeps its routes.");
+      const cars = selectedCars(g, a);
+      if (!cars.length) return refuse(g, "Choose a route or garage.");
+      if (a.when === "cancel") {
+        for (const c of cars) delete c.prepared;
+        g.message = "Planned move cancelled.";
+        return true;
+      }
+      const allowed = (i: number) => valid(i) || (a.when === "festival" && i === 6);
+      if (!allowed(a.from) || !allowed(a.to) || a.from === a.to) return refuse(g, "Choose two different open places.");
+      if (a.when === "festival" && (g.quick || g.clock >= TIMES.festival)) return refuse(g, "Plan a festival move before the full evening's festival starts.");
+      if (a.when === "dark" && !cars.some((c) => {
+        const r = g.routes.find((r) => r.id === c.route);
+        return r && [r.from, r.to].some((i) => !g.places[i].home);
+      })) return refuse(g, "These cars need a current route to a venue.");
+      for (const c of cars) { c.prepared = { from: a.from, to: a.to, when: a.when }; delete c.follow; }
+      g.message = "Planned: " + cars.length + " car" + (cars.length === 1 ? "" : "s") + " will move to " +
+        g.places[a.from].name + "–" + g.places[a.to].name +
+        (a.when === "festival" ? " when the festival starts." : " after their venue closes and its waiting groups are collected.");
       return true;
     }
   }
@@ -278,6 +352,7 @@ function speedOf(g: Game, c: Car): number {
     // Drivers know the shortcuts around their favorite venue.
     if (c.target === profile.favorite) speed *= 1.1;
   }
+  if (c.owner === "wen" && g.workshops?.includes(c.garage)) speed *= 1.35;
   return speed;
 }
 
@@ -349,6 +424,13 @@ export const patience = (g: Game) => g.quick ? 16 : RULES.patience;
 
 function playerPrefersOther(g: Game, c: Car, p: Place, q: Party, fare: number): boolean {
   if (g.routeRule === "dull" || q.bao) return false;
+  if (q.loyal) {
+    if (c.owner === "wen") return false;
+    return Fleet.serviceCars(g, p.id, q).some((o) => {
+      const f = wenFare(g, o, p, q.dest);
+      return f !== null && accepts(g, o, p, q, f) && eta(g, o, p) <= 12;
+    });
+  }
   const horizon = g.quick ? 4 : 12;
   const reserved = new Map<number, number>();
   // Cheaper cars can serve only as many waiting riders as they have seats.
@@ -408,7 +490,7 @@ function board(g: Game, c: Car, p: Place) {
     }
     const index = p.queue.indexOf(q);
     if (index < 0) continue;
-    if (c.owner === "sorel") recordLoss(g, whyMissed(g, p, q), p.id, q.dest, q.size);
+    if (c.owner === "sorel") recordLoss(g, whyMissed(g, p, q, c), p.id, q.dest, q.size);
     p.queue.splice(index, 1);
     q.fare = fare;
     c.passengers.push(q);
@@ -427,7 +509,10 @@ function arrive(g: Game, c: Car, index: number) {
       paid += q.size * q.fare;
       g.carried += q.size;
       if (q.fare === 2) g.lowFareRiders = (g.lowFareRiders ?? 0) + q.size;
-      if (q.size > 2) { g.groupsCarried += q.size; groups += q.size; }
+      if (q.size > 2) {
+        g.groupsCarried += q.size; groups += q.size;
+        if (!g.quick && g.clock < TIMES.festival) g.regulars = (g.regulars ?? 0) + q.size;
+      }
       if (g.clock >= TIMES.festival) g.festival += q.size;
       g.deliveries.push({ time: g.time, route: c.loan >= 0 ? c.loan : c.route, place: index, size: q.size });
       if (q.bao) g.bao = 3;
@@ -592,6 +677,92 @@ function autoFleet(g: Game, force = false) {
   }
 }
 
+function runFollowers(g: Game) {
+  const teams = new Map<number, Car[]>();
+  for (const c of fleetOf(g)) {
+    if (!c.follow || c.parked || c.route < 0 || c.dispatch >= 0) continue;
+    const list = teams.get(c.route) ?? [];
+    list.push(c); teams.set(c.route, list);
+  }
+  for (const [id, team] of teams) {
+    const current = g.routes.find((r) => r.id === id);
+    if (!current) continue;
+    if (team.some((c) => g.time - (c.assignedAt ?? -100) < (g.quick ? 4 : 25))) continue;
+    // Split only oversized orders so one team does not abandon the whole city.
+    const moving = team.slice(0, 4);
+    const leader = [...moving].sort((a, b) => b.capacity - a.capacity)[0];
+    const open = g.places.filter((p) => p.open);
+    const score = (a: number, b: number) => moving.reduce((n, c) => n + routeValue(g, c, a, b), 0) / moving.length;
+    const now = score(current.from, current.to);
+    let best = { from: current.from, to: current.to, value: now };
+    for (let i = 0; i < open.length; i++) for (let j = i + 1; j < open.length; j++) {
+      const a = open[i].id, b = open[j].id;
+      if (!g.places[a].home && !g.places[b].home && g.clock < TIMES.canal) continue;
+      if (moving.some((c) => protectedMove(g, c, a, b) && !(g.clock >= TIMES.festivalClose && (a === 6 || b === 6)))) continue;
+      const value = score(a, b);
+      if (value > best.value) best = { from: a, to: b, value };
+    }
+    if (best.value < now + 7 || best.value < now * 1.6 + 2) continue;
+    if (routeNeed(g, best.from, best.to) > leader.capacity) {
+      // Leave this team where it is if the destination needs larger vehicles.
+      continue;
+    }
+    let r = g.routes.find((r) => serves(r, best.from, best.to));
+    if (!r) {
+      r = { id: g.nextId++, from: best.from, to: best.to, fare: desiredFare(g, best.from, best.to), keep: false, fareSince: g.time };
+      g.routes.push(r);
+    }
+    for (const c of moving) {
+      c.route = r.id; c.loan = -1; c.assignedAt = g.time;
+      delete c.lend;
+      if (!c.passengers.length) {
+        if (c.at >= 0) c.wait = Math.min(c.wait, .1);
+        else c.target = betterEnd(g, c, r);
+      }
+    }
+    g.message = "Following crowds: " + moving.length + " car" + (moving.length === 1 ? "" : "s") +
+      " moved to " + g.places[r.from].name + "–" + g.places[r.to].name + ".";
+  }
+}
+
+function runPrepared(g: Game) {
+  let moved = 0;
+  for (const c of fleetOf(g)) {
+    const order = c.prepared;
+    if (!order) continue;
+    let ready = false;
+    if (order.when === "festival") ready = g.clock >= TIMES.festival;
+    else {
+      const current = g.routes.find((r) => r.id === c.route);
+      if (!current) { delete c.prepared; continue; }
+      const venues = [current.from, current.to].map((i) => g.places[i]).filter((p) => !p.home);
+      const dark = venues.some((p) => !p.lit);
+      const waiting = [0, 1].some((n) => {
+        const a = n === 0 ? current.from : current.to, b = n === 0 ? current.to : current.from;
+        return g.places[a].queue.some((q) => q.dest === b && q.size > 2 && q.size <= c.capacity);
+      });
+      ready = dark && !waiting && !c.passengers.length;
+    }
+    if (!ready) continue;
+    if (!g.places[order.from].open || !g.places[order.to].open) continue;
+    let r = g.routes.find((r) => serves(r, order.from, order.to));
+    if (!r) {
+      r = { id: g.nextId++, from: order.from, to: order.to, fare: desiredFare(g, order.from, order.to), keep: false, fareSince: g.time };
+      g.routes.push(r);
+    }
+    delete c.prepared;
+    delete c.lend;
+    c.route = r.id; c.loan = -1; c.dispatch = -1; c.assignedAt = g.time;
+    if (!c.passengers.length && !c.parked) {
+      if (c.at >= 0) c.wait = Math.min(c.wait, .1);
+      else c.target = betterEnd(g, c, r);
+    }
+    moved++;
+    g.message = "Planned move: cars are moving to " + g.places[r.from].name + "–" + g.places[r.to].name + ".";
+  }
+  if (moved > 1) g.message += " (" + moved + " cars)";
+}
+
 function milestone(g: Game, t: number): boolean {
   const k = String(t);
   if (g.clock >= t && !g.milestones.includes(k)) { g.milestones.push(k); return true; }
@@ -625,7 +796,21 @@ function updateCity(g: Game) {
     f.open = true; f.lit = true; setSchedule(g, f, true);
     addCar(g, "sorel", "sorelvan", 6); addCar(g, "sorel", "sorelvan", 4);
     addCar(g, "sorel", "sorel", 0); addCar(g, "sorel", "sorel", 4);
-    g.message = "Festival scoring has begun. Deliveries from now decide the winner. Sorel's six-seat cars will not recharge during the festival.";
+    for (const c of fleetOf(g)) delete c.lend;
+    recallLoans(g);
+    g.message = "Festival scoring has begun at 0–0. Deliveries from now decide the winner. " +
+      (!g.quick ? "Festival groups gather at " + g.places[Fleet.festivalHome(g)].name + ". " : "") +
+      "All cars now keep their assigned routes.";
+  }
+  if (!g.quick) {
+    for (const t of [660, 720, 750]) {
+      if (milestone(g, t)) {
+        g.message = "Festival starts in " + clockLabel(TIMES.festival - t) +
+          ". Festival score starts at 0–0; only festival deliveries decide the winner. Send vans between " +
+          g.places[Fleet.festivalHome(g)].name + " and Festival Square before groups arrive.";
+      }
+    }
+    if (milestone(g, RULES.earlyGarage) && g.clock < RULES.earlyGarage + 5) g.message = "Garages are available early. Build one, or upgrade cars in your full garage.";
   }
   if (!g.quick && milestone(g, TIMES.marketClose)) {
     const m = g.places[1];
@@ -655,18 +840,23 @@ function updateCity(g: Game) {
         g.message = pick.name + " starts a late show. Many visitors will go there for 45 seconds.";
       }
     }
+    if (milestone(g, TIMES.festival + 30)) g.message =
+      "Festival crowds move in 30 seconds. From 14:00, most festival groups gather at " +
+      Fleet.festivalVenues(g).map((i) => g.places[i].name).join(" and ") + ". Move a route there or use Follow crowds.";
+    if (milestone(g, TIMES.festival + 60)) g.message =
+      "Festival crowds now gather at " + Fleet.festivalVenues(g).map((i) => g.places[i].name).join(" and ") + ".";
     if (milestone(g, TIMES.festivalClose - 30)) g.message = "Festival Square closes in 30 seconds. Most groups will need Station.";
     if (milestone(g, TIMES.festivalClose)) {
       const f = g.places[6];
       if (f.lit) { closeVenue(g, f); setSchedule(g, f); }
       g.message = "Festival Square is dark. Most groups are heading to Station; send large vans there.";
     }
-    if (milestone(g, TIMES.marketClose - 20)) {
+    if (milestone(g, TIMES.marketClose - 30)) {
       const m = g.places[1];
       if (!m.lit) { m.lit = true; }
       m.changesAt = TIMES.marketClose;
       m.attraction = Math.max(m.attraction, 2.5);
-      g.message = "The Night Market closes in 20 seconds. Gather vans before its last festival closing.";
+      g.message = "The Night Market closes in 30 seconds. Gather vans before its last festival closing.";
     }
   }
 
@@ -836,6 +1026,9 @@ export function stepGame(g: Game) {
 
   updateCity(g);
   updateEvents(g);
+  Fleet.updateFleetEvents(g);
+  if (g.steps % 20 === 0) { recallLoans(g); runPrepared(g); }
+  if (g.steps % 100 === 0 && g.bao !== 1) runFollowers(g);
   R.updateGroupVariants(g);
   updateSorel(g);
 
@@ -892,7 +1085,7 @@ export function stepGame(g: Game) {
       p.queue = p.queue.filter((q) => {
         if (q.bao || g.time - q.since < limit) return true;
         g.walked += q.size;
-        recordLoss(g, "walked", p.id, q.dest, q.size);
+        recordLoss(g, "walked", p.id, q.dest, q.size, whyMissed(g, p, q));
         if (q.size > 2) g.missedGroups += q.size;
         return false;
       });
@@ -937,10 +1130,34 @@ export function bottleneck(g: Game): string {
     return "A group of " + size + " at " + large.find((x) => x.q.size === size)!.place.name +
       " needs a " + needed.name.toLowerCase() + " (" + needed.seats + " seats, $" + needed.price + ").";
   }
+  const missing = Fleet.uncovered(g);
+  if (missing.length) {
+    const u = missing[0];
+    const needed = VEHICLES[Fleet.neededVehicle(u.largest)];
+    return u.count + " rider" + (u.count === 1 ? "" : "s") + " at " + u.place.name + " going to " +
+      g.places[u.dest].name + " have no suitable car assigned. Move a route here" +
+      (u.largest > 4 ? " with a " + needed.name.toLowerCase() + " or larger." : ".");
+  }
+  // An assigned car may refuse the fare even though its route connects the two places.
+  for (const p of g.places) {
+    if (!p.open) continue;
+    const refused = p.queue.filter((q) => {
+      if (q.bao) return false;
+      const cars = Fleet.serviceCars(g, p.id, q);
+      return cars.length > 0 && cars.every((c) => {
+        const fare = wenFare(g, c, p, q.dest);
+        return fare !== null && !accepts(g, c, p, q, fare);
+      });
+    });
+    if (refused.length) return people(refused) + " riders at " + p.name + " refuse your fare. Lower it with W.";
+  }
   const waiting = g.places.filter((p) => p.open).reduce((n, p) => n + people(p.queue), 0);
-  if (fleet.length >= garageCapacity(g) && waiting > fleet.length * 3) return "Garages are full while riders wait.";
-  if (waiting > fleet.reduce((n, c) => n + c.capacity, 0)) return "Not enough seats for the riders waiting.";
-  return "Your fleet can handle the current queues.";
+  if (fleet.length >= garageCapacity(g) && waiting > fleet.length * 3) return g.quick ?
+    "Garages are full while riders wait." :
+    "Garages are full while riders wait. Move routes, upgrade cars, or build a garage.";
+  if (waiting > fleet.filter((c) => !c.parked).reduce((n, c) => n + c.capacity, 0)) return "Not enough seats for the riders waiting.";
+  if (!waiting) return "No riders are waiting now.";
+  return "Every waiting rider has a suitable car assigned to their route.";
 }
 
 export type AdviceAction = Action;
@@ -958,6 +1175,51 @@ function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
     const c = fleet.find((c) => !c.passengers.length && c.capacity >= 4) ?? fleet[0];
     return makeAdvice(g, { type: "route", from: 1, to: 0, fare: 4, car: c.id });
   }
+  // The short festival shift is decided by Festival Square: send teams there early
+  // and switch to Station before its neon goes dark.
+  if (g.quick && g.level === 5 && g.bao !== 1) {
+    const f = g.places[6];
+    const closing = g.clock >= TIMES.festivalClose - 5;
+    const homes = [0, 4];
+    const demandAt = (h: number) => {
+      let n = closing && h === 4 ? 12 : closing ? 5 : 4;
+      n += people(g.places[h].queue.filter((q) => q.dest === 6));
+      n += people(f.queue.filter((q) => q.dest === h));
+      const assigned = fleet.filter((c) => {
+        const r = effectiveRoute(g, c);
+        return !c.parked && !!r && serves(r, h, 6);
+      }).length;
+      return n / (1 + assigned * .8);
+    };
+    homes.sort((a, b) => demandAt(b) - demandAt(a));
+    const home = homes[0];
+    const serving = fleet.filter((c) => !c.parked && Fleet.festivalAssigned(g, c));
+    const target = Math.max(2, Math.ceil(fleet.filter((c) => !c.parked).length * .7));
+    const stable = (c: Car) => !c.parked && c.dispatch < 0 && !c.prepared && !c.follow;
+    const outside = fleet.filter((c) => stable(c) && !Fleet.festivalAssigned(g, c) &&
+      g.time - (c.assignedAt ?? -100) >= 4)
+      .sort((a, b) => Number(!!a.passengers.length) - Number(!!b.passengers.length) ||
+        b.capacity - a.capacity || dist(a, g.places[closing ? 6 : home]) - dist(b, g.places[closing ? 6 : home]));
+    const recent = g.time - (g.lastRouteOrder ?? -100) < 3;
+    if (!adviceSuppressMoves && !recent && serving.length < target && outside.length) {
+      const team = outside.slice(0, Math.min(4, target - serving.length));
+      // Large groups need the largest available vehicle.
+      return makeAdvice(g, { type: "route", from: home, to: 6, fare: 4,
+        car: team[0].id, ...(team.length > 1 ? { cars: team.map((c) => c.id) } : {}) });
+    }
+    if (!adviceSuppressMoves && !recent && closing && g.clock >= TIMES.festivalClose) {
+      const station = people(f.queue.filter((q) => q.dest === 4));
+      const atStation = serving.filter((c) => serves(effectiveRoute(g, c)!, 4, 6)).length;
+      const other = serving.filter((c) => stable(c) && !c.passengers.length &&
+        !serves(effectiveRoute(g, c)!, 4, 6) && g.time - (c.assignedAt ?? -100) >= 3);
+      if (station >= 5 && atStation < 3 && other.length) {
+        const team = other.slice(0, 3 - atStation);
+        return makeAdvice(g, { type: "route", from: 4, to: 6, fare: 4, car: team[0].id,
+          ...(team.length > 1 ? { cars: team.map((c) => c.id) } : {}) });
+      }
+    }
+  }
+
   // Advice is issued only at visible decision points; otherwise the player continues.
   const unrouted = fleet.find((c) => c.route < 0 && !c.parked);
   if (unrouted && g.mode !== "fleet") {
@@ -968,16 +1230,16 @@ function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
   const urgent = groupWarning(g);
   if (urgent && g.mode !== "fleet") {
     const p = g.places[urgent.place];
-    const q = p.queue.filter((q) => !q.bao && q.size > 2).sort((a, b) => a.since - b.since)[0];
+    const q = p.queue.filter((q) => !q.bao && q.size > 2 && q.dest === urgent.dest).sort((a, b) => a.since - b.since)[0];
     if (q) {
-      const candidates = fleet.filter((c) => !c.parked && !c.passengers.length && c.dispatch < 0 && c.capacity >= q.size);
+      const candidates = fleet.filter((c) => movable(g, c, p.id, q.dest) && !c.passengers.length && c.dispatch < 0 && c.capacity >= q.size);
       const responding = fleet.some((c) => !c.parked && c.capacity >= q.size && !c.passengers.length &&
         (c.at === p.id || c.target === p.id) &&
         (c.dispatch === p.id || (!!effectiveRoute(g, c) && serves(effectiveRoute(g, c)!, p.id, q.dest))));
       if (!responding && candidates.length) {
         candidates.sort((a, b) => dist(a, p) - dist(b, p));
         const c = candidates[0];
-        if (g.time >= g.dispatchReady && urgent.remaining <= (g.quick ? 3 : 8) &&
+        if (!adviceSuppressDispatch && g.time >= g.dispatchReady && urgent.remaining <= (g.quick ? 3 : 8) &&
             people(p.queue.filter((w) => w.size > 2)) >= 10) {
           return makeAdvice(g, { type: "dispatch", place: p.id });
         }
@@ -993,12 +1255,75 @@ function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
       return !c.parked && c.capacity >= 6 && !!r && serves(r, o.home, o.dest);
     }).length;
     if (covering < 1) {
-      const c = fleet.filter((c) => !c.parked && !c.passengers.length && c.dispatch < 0 && c.loan < 0 && c.capacity >= 6 &&
+      const c = fleet.filter((c) => movable(g, c, o.home, o.dest) && !c.passengers.length && c.dispatch < 0 && c.loan < 0 && c.capacity >= 6 &&
         c.route >= 0).sort((a, b) => dist(a, g.places[o.home]) - dist(b, g.places[o.home]))[0];
       if (c) {
         const existing = g.routes.find((r) => serves(r, o.home, o.dest));
         return makeAdvice(g, { type: "route", from: o.home, to: o.dest, fare: existing?.fare ?? 4, car: c.id });
       }
+    }
+  }
+
+  // Spend a large reserve before ordinary rerouting takes over the rest of the evening.
+  if (!g.quick && g.mode === "both" && g.clock >= Fleet.INVEST_OPENS &&
+      g.clock < TIMES.bao - 20 && fleet.length >= 8) {
+    const priority = surplusInvestment(g);
+    if (priority && (g.clock < TIMES.festivalClose - 55 || (priority.type === "invest" && priority.kind === "host"))) return makeAdvice(g, priority);
+  }
+
+  // Before the festival, position whole teams for the announced gathering place.
+  if (!g.quick && g.mode === "both" && g.clock >= TIMES.festival - 40 && g.clock < TIMES.festival) {
+    const home = Fleet.festivalHome(g);
+    const planned = fleet.filter((c) => !c.parked && c.prepared?.when === "festival" &&
+      ((c.prepared.from === home && c.prepared.to === 6) || (c.prepared.to === home && c.prepared.from === 6)));
+    if (planned.length < 3) {
+      const candidates = g.routes.map((r) => ({
+        r, cars: fleet.filter((c) => c.route === r.id && !c.parked && !c.prepared && c.dispatch < 0),
+      })).filter((x) => x.cars.some((c) => c.capacity >= 6))
+        .sort((a, b) => {
+          const score = (x: typeof a) => {
+            const v = x.cars.reduce((n, c) => n + routeValue(g, c, x.r.from, x.r.to), 0) / x.cars.length;
+            return v - x.cars.filter((c) => c.capacity >= 6).length * 1.5;
+          };
+          return score(a) - score(b);
+        });
+      const pick = candidates[0];
+      if (pick) {
+        const ids = pick.cars.map((c) => c.id);
+        return makeAdvice(g, { type: "prepare", car: ids[0], cars: ids, from: home, to: 6, when: "festival" });
+      }
+    }
+  }
+
+  // Give uncovered groups a suitable team early, before their wait becomes critical.
+  if (g.mode !== "fleet" && fleet.length >= 2) {
+    for (const u of Fleet.uncovered(g)) {
+      if (u.groups < 3) continue;
+      const lead = g.quick ? 1 : 3;
+      if (g.time - u.since < lead) continue;
+      const q = g.places[u.place.id].queue.filter((w) => !w.bao && w.dest === u.dest && w.size > 2 &&
+        !Fleet.serviceCars(g, u.place.id, w).length).sort((a, b) => b.size - a.size)[0];
+      if (!q) continue;
+      const need = q.size;
+      const options = fleet.filter((c) => !c.parked && c.dispatch < 0 && c.loan < 0 && c.capacity >= need &&
+        movable(g, c, u.place.id, u.dest));
+      options.sort((a, b) => {
+        const cost = (c: Car) => {
+          const r = g.routes.find((x) => x.id === c.route);
+          return (r ? routeValue(g, c, r.from, r.to) : -20) + (c.passengers.length ? 5 : 0) +
+            dist(c, u.place) * .15 + (c.capacity - need) * .3;
+        };
+        return cost(a) - cost(b);
+      });
+      const c = options[0];
+      if (!c) continue;
+      const current = g.routes.find((r) => r.id === c.route);
+      const targetValue = routeValue(g, c, u.place.id, u.dest);
+      if (current && routeValue(g, c, current.from, current.to) > targetValue + 3) continue;
+      const existing = g.routes.find((r) => serves(r, u.place.id, u.dest));
+      const desired = desiredFare(g, u.place.id, u.dest);
+      return makeAdvice(g, { type: "route", from: u.place.id, to: u.dest,
+        fare: existing && existing.fare <= desired ? existing.fare : desired, car: c.id });
     }
   }
 
@@ -1016,10 +1341,10 @@ function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
         return c.dispatch === 1 || (r && (r.from === 1 || r.to === 1));
       });
       if (serving.length < 3) {
-        const c = vans.find((c) => !serving.includes(c) && !c.passengers.length && c.dispatch < 0);
+        const c = vans.find((c) => !serving.includes(c) && !c.passengers.length && c.dispatch < 0 && movable(g, c, home, 1));
         if (c && home !== 1) return makeAdvice(g, { type: "route", from: home, to: 1, fare: 4, car: c.id });
       }
-      if (!m.lit && waitingPeople >= 12 && g.time >= g.dispatchReady &&
+      if (!m.lit && waitingPeople >= 12 && !adviceSuppressDispatch && g.time >= g.dispatchReady &&
           vans.filter((c) => !c.passengers.length && c.dispatch < 0 && c.at !== 1).length >= 2) {
         return makeAdvice(g, { type: "dispatch", place: 1 });
       }
@@ -1033,8 +1358,9 @@ function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
         return !c.parked && r && serves(r, 4, 6);
       }).length;
       if (station >= 8 && onStation < 6) {
-        const c = fleet.find((c) => !c.parked && !c.passengers.length && c.capacity >= 6 &&
-          c.dispatch < 0 && !(effectiveRoute(g, c) && serves(effectiveRoute(g, c)!, 4, 6)));
+        const c = fleet.filter((c) => movable(g, c, 4, 6) && c.capacity >= 6 &&
+          c.dispatch < 0 && !(effectiveRoute(g, c) && serves(effectiveRoute(g, c)!, 4, 6)))
+          .sort((a, b) => Number(Fleet.festivalAssigned(g, b)) - Number(Fleet.festivalAssigned(g, a)))[0];
         if (c) return makeAdvice(g, { type: "route", from: 4, to: 6, fare: 4, car: c.id });
       }
     }
@@ -1092,11 +1418,12 @@ function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
         const size = Math.max(...oversized.map((x) => x.q.size));
         const needed: "van" | "bigvan" = size > 6 && g.clock >= TIMES.big ? "bigvan" : "van";
         if (g.cash >= VEHICLES[needed].price + reserve) {
-          return makeAdvice(g, { type: "buy", kind: needed, place: oversized[0].place.id });
+          const target = oversized.find((x) => x.q.size === size) ?? oversized[0];
+          return makeAdvice(g, { type: "buy", kind: needed, place: target.place.id });
         }
       }
       if (fleet.length >= garageCapacity(g)) {
-        if (g.places.filter((p) => p.garage).length < RULES.maxGarages && g.clock >= VEHICLES.garage.opens && groups + singles >= 8 && g.cash >= 130 + 50 + reserve) {
+        if (g.places.filter((p) => p.garage).length < RULES.maxGarages && g.clock >= Fleet.garageOpens(g) && groups + singles >= 8 && g.cash >= 130 + 50 + reserve) {
           const place = [top, ...places].find((p) => p.open && !p.garage);
           if (place) return makeAdvice(g, { type: "buy", kind: "garage", place: place.id });
         }
@@ -1124,6 +1451,60 @@ function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
     }
   }
 
+  // A full starting garage can still gain seats by upgrading one route.
+  if (!g.quick && g.mode === "both" && g.clock >= Fleet.UPGRADE_OPENS && g.clock < TIMES.big &&
+      fleet.length >= garageCapacity(g) && g.places.reduce((n, p) => n + people(p.queue.filter((q) => q.size > 2)), 0) >= 5) {
+    for (const r of g.routes) {
+      const cars = fleet.filter((c) => c.route === r.id && !c.parked && c.kind === "taxi" && c !== fleet[0]);
+      if (!cars.length) continue;
+      const plan = Fleet.upgradePlan(g, cars);
+      if (g.cash >= plan.cost + bill * 3 + 35 && vansCount(g) < fleet.length - 1)
+        return makeAdvice(g, { type: "upgrade", car: cars[0].id, cars: cars.map((c) => c.id) });
+    }
+  }
+
+  if (!g.quick && g.mode === "both" && g.clock >= Fleet.INVEST_OPENS && fleet.length >= 6 &&
+      g.clock < TIMES.festivalClose - 60) {
+    const reserve = bill * 3 + (g.clock < TIMES.festival ? activeCount(g) * 4 : 0) + 100;
+    const investments = g.investments ?? [];
+    if (g.clock >= TIMES.big && !investments.some((i) => i.kind === "host" &&
+        (g.clock < TIMES.festival || i.waves < 5)) &&
+        g.cash >= Fleet.investmentPrice(g, "host") + reserve &&
+        fleet.filter((c) => !c.parked && c.capacity >= 6).length >= 5) {
+      return makeAdvice(g, { type: "invest", kind: "host", place: Fleet.festivalHome(g) });
+    }
+    const garages = g.places.filter((p) => p.garage && !Fleet.investmentError({ ...g, cash: 100000 }, "workshop", p.id));
+    garages.sort((a, b) => fleet.filter((c) => c.garage === b.id).length - fleet.filter((c) => c.garage === a.id).length);
+    const garage = garages[0];
+    if (garage && g.clock >= 420 && g.cash >= Fleet.investmentPrice(g, "workshop") + reserve &&
+        fleet.filter((c) => c.garage === garage.id && !c.parked).length >= 3) {
+      return makeAdvice(g, { type: "invest", kind: "workshop", place: garage.id });
+    }
+    const freeVans = fleet.filter((c) => !c.parked && c.capacity >= 6).length;
+    if (freeVans >= 3 && g.cash >= Fleet.investmentPrice(g, "sponsor") + reserve + 100) {
+      const venues = g.places.filter((p) => !Fleet.investmentError({ ...g, cash: 100000 }, "sponsor", p.id));
+      venues.sort((a, b) => {
+        const score = (p: Place) => {
+          const home = Fleet.sponsorHome(g, p.id);
+          return fleet.filter((c) => {
+            const r = effectiveRoute(g, c);
+            return !c.parked && c.capacity >= 6 && !!r && serves(r, home, p.id);
+          }).length * 4 - p.queue.length * .5 - (p.id === g.sorelTarget ? 2 : 0);
+        };
+        return score(b) - score(a);
+      });
+      const venue = venues[0];
+      if (venue && !Fleet.uncovered(g).some((u) => u.groups >= 8)) {
+        const home = Fleet.sponsorHome(g, venue.id);
+        const covered = fleet.some((c) => {
+          const r = effectiveRoute(g, c);
+          return !c.parked && c.capacity >= 6 && !!r && serves(r, home, venue.id);
+        });
+        if (covered) return makeAdvice(g, { type: "invest", kind: "sponsor", place: venue.id });
+      }
+    }
+  }
+
   if (g.clock >= TIMES.share && g.links.length === 0) {
     const gs = g.places.filter((p) => p.garage);
     if (gs.length >= 2) return makeAdvice(g, { type: "link", from: gs[0].id, to: gs[gs.length - 1].id });
@@ -1133,6 +1514,7 @@ function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
     for (const c of fleet) {
       if (c.parked || c.passengers.length || c.dispatch >= 0 || c.loan >= 0) continue;
       const best = bestRouteFor(g, c);
+      if (best && !movable(g, c, best.from, best.to)) continue;
       if (!best) continue;
       const current = effectiveRoute(g, c);
       if (!current) return makeAdvice(g, { type: "route", from: best.from, to: best.to, fare: best.fare, car: c.id });
@@ -1148,12 +1530,13 @@ function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
     for (const r of g.routes) {
       const cars = fleet.filter((c) => !c.parked && effectiveRoute(g, c)?.id === r.id);
       if (!cars.length) continue;
-      if (g.time - (r.fareSince ?? -10) < (g.quick ? 8 : 30)) continue;
+      if (g.time - (r.fareSince ?? -10) < (g.quick ? 8 : 100)) continue;
+      if (!g.quick && g.time - (g.lastFareAdvice ?? -100) < 15) continue;
       const desired = desiredFare(g, r.from, r.to);
       if (desired !== r.fare) return makeAdvice(g, { type: "fare", route: r.id, fare: desired });
     }
   }
-  if (g.time >= g.dispatchReady) {
+  if (!adviceSuppressDispatch && g.time >= g.dispatchReady) {
     const free = fleet.filter((c) => !c.parked && !c.passengers.length);
     const hot = g.places.filter((p) => p.open).sort((a, b) => people(b.queue.filter((q) => q.size > 2)) - people(a.queue.filter((q) => q.size > 2)))[0];
     if (hot && free.length >= 2 && people(hot.queue.filter((q) => q.size > 2)) >= 10)
@@ -1240,6 +1623,254 @@ export function bestRouteFor(g: Game, c: Car): { from: number; to: number; fare:
   return best;
 }
 
+function routeNeed(g: Game, from: number, to: number): number {
+  let sizes: number[] = [];
+  for (const [a, b] of [[from, to], [to, from]]) {
+    for (const q of g.places[a].queue) if (!q.bao && q.dest === b && q.size > 2) sizes.push(q.size);
+  }
+  if (g.outing && ((from === g.outing.home && to === g.outing.dest) || (to === g.outing.home && from === g.outing.dest)))
+    sizes.push(!g.quick && g.clock < TIMES.outings ? 5 : 6);
+  for (const i of g.investments ?? []) {
+    if (i.kind === "sponsor" && i.waves < 4 &&
+      ((from === i.home && to === i.place) || (to === i.home && from === i.place))) sizes.push(6);
+  }
+  for (const id of [from, to]) {
+    const p = g.places[id];
+    if (!p.home && p.lit && p.inside.length >= 5 && p.changesAt - g.clock <= (g.quick ? 5 : 30)) {
+      sizes.push(g.clock >= TIMES.big ? 8 : 5);
+    }
+  }
+  sizes = sizes.sort((a, b) => b - a);
+  if (!sizes.length) return 1;
+  // Prefer a vehicle that fits most of the groups, using the fleet that exists.
+  const fleet = fleetOf(g).filter((c) => !c.parked);
+  const largestOwned = Math.max(0, ...fleet.map((c) => c.capacity));
+  const useful = sizes.filter((s) => s <= largestOwned);
+  if (!useful.length) return sizes[sizes.length - 1];
+  // If only a minority needs eight seats, a six-seat van can still carry the rest.
+  const top = useful[0];
+  if (top > 6) {
+    const huge = useful.filter((s) => s > 6).reduce((n, s) => n + s, 0);
+    const all = useful.reduce((n, s) => n + s, 0);
+    if (huge * 2 < all) return useful.find((s) => s <= 6) ?? top;
+  }
+  return top;
+}
+
+function protectedMove(g: Game, c: Car, from: number, to: number): boolean {
+  if (g.bao === 1) return false;
+  // Do not cancel a move the player has planned unless the destination is the same.
+  if (!Fleet.festivalAssigned(g, c)) return false;
+  if (from === 6 || to === 6) {
+    const r = g.routes.find((x) => x.id === c.route)!;
+    if (serves(r, from, to)) return false;
+    // After the crowd changes, its vans may switch to the other festival route.
+    if (g.clock >= TIMES.festival + 60 && g.clock < TIMES.festivalClose) {
+      return !Fleet.festivalVenues(g).some((v) => (from === v && to === 6) || (to === v && from === 6));
+    }
+    return g.clock < TIMES.festivalClose;
+  }
+  const f = g.places[6];
+  // Keep festival vans until the final closing is cleared.
+  if (g.clock >= TIMES.festivalClose && f.queue.filter((q) => !q.bao).length === 0) return false;
+  return true;
+}
+
+function improves(g: Game, cars: Car[], from: number, to: number): boolean {
+  if (!cars.length) return false;
+  const source = g.routes.find((r) => r.id === cars[0].route);
+  if (!source) return true;
+  return cars.reduce((n, c) => n + routeValue(g, c, from, to) - routeValue(g, c, source.from, source.to), 0) > 0;
+}
+
+let adviceSuppressMoves = false;
+let adviceSuppressDispatch = false;
+function movable(g: Game, c: Car, from: number, to: number): boolean {
+  if (adviceSuppressMoves && c.route >= 0 && g.bao !== 1) return false;
+  if (c.parked) return false;
+  if (g.bao === 1) return true;
+  if (protectedMove(g, c, from, to)) return false;
+  if (c.route < 0) return true;
+  if (c.prepared || c.follow) return false;
+  if (!g.quick) {
+    const changing = g.clock >= TIMES.festival &&
+      ((g.clock < TIMES.festival + 5) || (g.clock >= TIMES.festival + 60 && g.clock < TIMES.festival + 75) ||
+       (g.clock >= TIMES.festivalClose && g.clock < TIMES.festivalClose + 12));
+    if (g.time - (c.assignedAt ?? -100) < (changing ? 25 : 35)) return false;
+    if (g.time - (g.lastRouteOrder ?? -100) < (changing ? 8 : 12)) return false;
+  }
+  return true;
+}
+
+function refineAdvice(g: Game, input: { text: string; action: Action | null }): { text: string; action: Action | null } {
+  let a = input.action;
+  if (!a) return input;
+  const fleet = fleetOf(g);
+
+  if (a.type === "route" && g.quick && g.level === 5 && g.bao !== 1 && (a.from === 6 || a.to === 6)) {
+    return input;
+  }
+  if (a.type === "route" && g.quick && g.level === 5 && g.bao !== 1) {
+    const serving = fleet.filter((c) => !c.parked && Fleet.festivalAssigned(g, c)).length;
+    if (serving >= Math.floor(fleet.length * .6)) return { text: "", action: null };
+  }
+  if (a.type === "route" && g.bao !== 1) {
+    const need = routeNeed(g, a.from, a.to);
+    let c = fleet.find((x) => x.id === (a as { car: number }).car);
+    const from = a.from, to = a.to;
+    const fits = (x: Car) => movable(g, x, from, to) && x.capacity >= need;
+    if (!c || !fits(c)) {
+      const alternatives = fleet.filter((x) => fits(x) && x.dispatch < 0 && x.route !== g.routes.find((r) => serves(r, from, to))?.id)
+        .sort((x, y) => {
+          const score = (c: Car) => {
+            const r = g.routes.find((r) => r.id === c.route);
+            const own = r ? routeValue(g, c, r.from, r.to) : -20;
+            return own + (c.passengers.length ? 4 : 0) + Math.min(dist(c, g.places[from]), dist(c, g.places[to])) * .1 +
+              (c.prepared ? 8 : 0);
+          };
+          return score(x) - score(y);
+        });
+      c = alternatives[0];
+      if (!c) return { text: "", action: null };
+    }
+    let team = [c];
+    if (fleet.length >= 3) {
+      const source = c;
+      const mates = fleet.filter((x) => x.id !== source.id && !x.parked && x.route === source.route &&
+        x.dispatch < 0 && !x.prepared && fits(x));
+      if (source.route < 0) {
+        team.push(...fleet.filter((x) => x.id !== source.id && !x.parked && x.route < 0));
+      } else if (!source.prepared) {
+        // Move the suitable cars of this route together when its remaining work is smaller.
+        const selected = [source, ...mates];
+        const nearFestival = !g.quick && g.clock >= TIMES.festival - 30 && g.clock < TIMES.festival;
+        if (mates.length && (improves(g, selected, from, to) || nearFestival)) team = selected;
+        else {
+          // Move half only when the source route still has work: take cars needing the same destination.
+          const garage = source.garage;
+          const garageMates = mates.filter((x) => x.garage === garage);
+          if (garageMates.length && improves(g, [source, ...garageMates], from, to)) team = [source, ...garageMates];
+        }
+      }
+    }
+    if (team.length > 4) {
+      // Prefer a complete garage within this route; otherwise send the four nearest cars.
+      const garages = [...new Set(team.map((x) => x.garage))];
+      const sameGarage = team.filter((x) => x.garage === team[0].garage);
+      if (garages.length > 1 && sameGarage.length >= 2 && sameGarage.length <= 4) team = sameGarage;
+      else team = [...team].sort((x, y) =>
+        Math.min(dist(x, g.places[from]), dist(x, g.places[to])) -
+        Math.min(dist(y, g.places[from]), dist(y, g.places[to]))).slice(0, 4);
+    }
+    if (team.length === 1 && fleet.length >= 4 && team[0].route >= 0) {
+      // Find companions for a small team: same route first, then the same garage.
+      const lead = team[0];
+      const extras = fleet.filter((x) => x !== lead && x.route >= 0 && x.dispatch < 0 && fits(x) &&
+        (x.route === lead.route || x.garage === lead.garage) && improves(g, [x], from, to));
+      extras.sort((x, y) => Number(y.route === lead.route) - Number(x.route === lead.route));
+      const companions = extras.filter((x) => x.route === (extras[0]?.route ?? -1)).slice(0, 2);
+      team.push(...companions);
+    }
+    const ids = team.map((x) => x.id);
+    // Never change an existing destination fare merely by moving cars onto it.
+    const existing = g.routes.find((r) => serves(r, from, to));
+    let fare = a.fare;
+    if (existing) {
+      if (fare !== undefined && fare !== existing.fare) {
+        const desired = desiredFare(g, from, to);
+        if (desired !== fare) fare = existing.fare;
+      }
+    }
+    a = { type: "route", from, to, ...(fare !== undefined ? { fare } : {}), car: ids[0],
+      ...(ids.length > 1 ? { cars: ids } : {}) };
+    return makeAdvice(g, a);
+  }
+
+  if (a.type === "dispatch" && festivalActive(g)) {
+    const place = a.place;
+    const available = fleet.filter((c) => {
+      if (c.parked || c.passengers.length) return false;
+      if (!Fleet.festivalAssigned(g, c)) return true;
+      const r = g.routes.find((r) => r.id === c.route)!;
+      return r.from === place || r.to === place;
+    });
+    if (!available.length) return { text: "", action: null };
+  }
+
+  if ((a.type === "park" || a.type === "sell")) {
+    const c = fleet.find((x) => x.id === (a as { car: number }).car);
+    if (c && Fleet.festivalAssigned(g, c) && !c.parked && g.cash >= wageBill(g)) return { text: "", action: null };
+    if (a.type === "park" && c && !g.quick && fleet.length >= 3) {
+      const source = c;
+      const mates = fleet.filter((x) => x.id !== source.id && x !== fleet[0] && x.route === source.route &&
+        x.parked === source.parked && !Fleet.festivalAssigned(g, x) &&
+        (source.parked ? g.time - (x.parkedAt ?? -100) >= 30 && x.fatigue < .3 :
+          !x.passengers.length && (g.cash < wageBill(g) || x.fatigue >= .8)));
+      // Keep one working car on the road.
+      const working = fleet.filter((x) => !x.parked).length;
+      const team = [source, ...(source.parked ? mates : mates.slice(0, Math.max(0, working - 2)))];
+      if (team.length > 1) a = { type: "park", car: source.id, cars: team.map((x) => x.id) };
+      return makeAdvice(g, a);
+    }
+  }
+  if (a.type === "buy" && a.kind !== "garage") {
+    const action = a;
+    const large = Fleet.uncovered(g).filter((u) => u.groups > 0);
+    // When buying for an uncovered group, buy a vehicle that can actually carry it.
+    const target = large.find((u) => u.place.id === action.place);
+    if (target && VEHICLES[action.kind].seats < target.largest &&
+        fleet.every((c) => c.parked || c.capacity < target.largest)) {
+      return { text: "", action: null };
+    }
+  }
+  return { text: input.text, action: a };
+}
+
+function surplusInvestment(g: Game): Action | null {
+  const fleet = fleetOf(g);
+  const reserve = wageBill(g) * 2 + 80;
+  const investments = g.investments ?? [];
+  const vans = fleet.filter((c) => !c.parked && c.capacity >= 6);
+  const rich = { ...g, cash: 100000 };
+  if (g.clock >= TIMES.big && vans.length >= 5 &&
+      g.cash >= Fleet.investmentPrice(g, "host") + reserve &&
+      !Fleet.investmentError(rich, "host", Fleet.festivalHome(g))) {
+    return { type: "invest", kind: "host", place: Fleet.festivalHome(g) };
+  }
+  if (g.clock >= 420 && g.clock < TIMES.festivalClose - 100 &&
+      g.cash >= Fleet.investmentPrice(g, "workshop") + reserve + 150) {
+    const garages = g.places.filter((p) => !Fleet.investmentError(rich, "workshop", p.id) &&
+      fleet.filter((c) => c.garage === p.id && !c.parked).length >= 3);
+    garages.sort((a, b) => fleet.filter((c) => c.garage === b.id).length - fleet.filter((c) => c.garage === a.id).length);
+    if (garages.length) return { type: "invest", kind: "workshop", place: garages[0].id };
+  }
+  if (vans.length >= 3 && g.cash >= Fleet.investmentPrice(g, "sponsor") + reserve + 150 &&
+      !investments.some((i) => i.kind === "sponsor" && i.waves < 4)) {
+    const venues = g.places.filter((p) => !Fleet.investmentError(rich, "sponsor", p.id));
+    venues.sort((a, b) => people(a.queue) - people(b.queue));
+    for (const p of venues) {
+      const home = Fleet.sponsorHome(g, p.id);
+      if (vans.some((c) => { const r = effectiveRoute(g, c); return !!r && serves(r, home, p.id); }))
+        return { type: "invest", kind: "sponsor", place: p.id };
+    }
+  }
+  // Upgrade a garage's remaining small vehicles when there is still plenty of cash.
+  if (g.clock >= TIMES.big && g.cash >= 1600) {
+    for (const p of g.places.filter((p) => p.garage)) {
+      const cars = fleet.filter((c) => c.garage === p.id && !c.parked && c !== fleet[0] && c.kind !== "bigvan");
+      if (!cars.length) continue;
+      const plan = Fleet.upgradePlan(g, cars);
+      if (g.cash >= plan.cost + reserve + 300)
+        return { type: "upgrade", car: cars[0].id, cars: cars.map((c) => c.id) };
+    }
+  }
+  return null;
+}
+
+function vansCount(g: Game) { return fleetOf(g).filter((c) => c.capacity >= 6).length; }
+function activeCount(g: Game) { return fleetOf(g).filter((c) => !c.parked).length; }
+function festivalActive(g: Game) { return Fleet.festivalNight(g); }
+
 export function driverName(c: Car): string {
   const kind = c.kind === "van" ? "van" : c.kind === "bigvan" ? "big van" : "taxi";
   return c.driver + "'s " + kind;
@@ -1253,7 +1884,47 @@ export function makeAdvice(g: Game, a: Action): { text: string; action: Action }
   };
   let text = "";
   switch (a.type) {
-    case "route": text = "Send " + car(a.car) + " between " + name(a.from) + " and " + name(a.to) + (a.fare ? " at $" + a.fare : "") + "."; break;
+    case "route": {
+      if (a.cars && a.cars.length > 1) {
+        const team = fleetOf(g).filter((c) => a.cars!.includes(c.id));
+        const vans = team.filter((c) => c.kind === "van" || c.kind === "bigvan").length;
+        const first = team[0];
+        const r = first ? g.routes.find((r) => r.id === first.route) : undefined;
+        const same = !!r && team.every((c) => c.route === r.id);
+        const label = team.length + " cars" + (same ? " from " + name(r!.from) + "–" + name(r!.to) : "");
+        text = "Move " + label + (vans ? " (" + vans + " van" + (vans === 1 ? "" : "s") + ")" : "") +
+          " to " + name(a.from) + "–" + name(a.to) + (a.fare ? " at $" + a.fare : "") + ".";
+      } else text = "Send " + car(a.car) + " between " + name(a.from) + " and " + name(a.to) + (a.fare ? " at $" + a.fare : "") + ".";
+      break;
+    }
+    case "prepare": {
+      const n = a.cars?.length ?? 1;
+      const c = g.cars.find((c) => c.id === a.car);
+      const r = c && g.routes.find((r) => r.id === c.route);
+      text = "Plan for " + (r ? name(r.from) + "–" + name(r.to) + " (" + n + " cars)" : n + " cars") +
+        " to move to " + name(a.from) + "–" + name(a.to) +
+        (a.when === "festival" ? " when the festival starts." : " after closing.");
+      break;
+    }
+    case "upgrade": {
+      const team = selectedCars(g, a);
+      const plan = Fleet.upgradePlan(g, team);
+      text = "Upgrade " + plan.items.length + " car" + (plan.items.length === 1 ? "" : "s") +
+        (team[0] ? " on " + (() => { const r = g.routes.find((r) => r.id === team[0].route); return r ? name(r.from) + "–" + name(r.to) : driverName(team[0]); })() : "") +
+        " to " + (g.clock >= TIMES.big ? "8-seat big vans" : "6-seat vans") + " for $" + plan.cost + ".";
+      break;
+    }
+    case "invest": {
+      const price = Fleet.investmentPrice(g, a.kind);
+      if (a.kind === "sponsor") text = "Sponsor " + name(a.place) + " for $" + price + ": groups will come from " +
+        name(Fleet.sponsorHome(g, a.place)) + ". Keep vans ready for when it closes.";
+      else if (a.kind === "workshop") text = "Build a workshop at " + name(a.place) + " garage for $" + price +
+        ": its cars drive 35% faster; maintenance $10 per bill.";
+      else text = "Host the festival for $" + price + ": extra festival groups will prefer your cars.";
+      break;
+    }
+    case "follow": text = a.allow ? "Set these cars to follow crowds." : "Keep these cars on their routes."; break;
+    case "lend": text = a.allow ? "Allow these cars to be lent." : "Keep these cars on their routes."; break;
     case "fare": {
       const r = g.routes.find((r) => r.id === a.route);
       text = r ? "Set " + name(r.from) + "–" + name(r.to) + " fare to $" + a.fare + "." : "Set fare to $" + a.fare + ".";
@@ -1262,10 +1933,11 @@ export function makeAdvice(g: Game, a: Action): { text: string; action: Action }
     case "buy": text = "Buy a " + VEHICLES[a.kind].name.toLowerCase() + " at " + name(a.place) + " for $" + VEHICLES[a.kind].price + "."; break;
     case "park": {
       const c = g.cars.find((c) => c.id === a.car);
-      text = (c?.parked ? "Resume " : "Park ") + car(a.car) + ".";
+      text = (c?.parked ? "Resume " : "Park ") +
+        (a.cars && a.cars.length > 1 ? a.cars.length + " cars, including " + car(a.car) : car(a.car)) + ".";
       break;
     }
-    case "dispatch": text = "Send free cars to " + name(a.place) + "."; break;
+    case "dispatch": text = "Send free cars to " + name(a.place) + (Fleet.festivalNight(g) ? "; keep other festival cars where they are." : "."); break;
     case "link": text = "Link garages: press Q, click " + name(a.from) + " Garage, then " + name(a.to) + " Garage."; break;
     case "keep": text = "Change whether this route lends its cars."; break;
     case "sell": text = "Sell " + car(a.car) + "."; break;
@@ -1275,25 +1947,85 @@ export function makeAdvice(g: Game, a: Action): { text: string; action: Action }
 
 export function groupWarning(g: Game): { place: number; count: number; remaining: number; dest: number; text: string } | null {
   if (g.over) return null;
-  const warning = g.quick ? 5 : 15;
   let best: { place: number; count: number; remaining: number; dest: number; text: string } | null = null;
+  let bestPriority = Infinity;
   for (const p of g.places) {
     if (!p.open) continue;
-    const groups = p.queue.filter((q) => !q.bao && q.size > 2 && patience(g) - (g.time - q.since) <= warning);
+    const groups = p.queue.filter((q) => {
+      if (q.bao || q.size <= 2) return false;
+      const left = patience(g) - (g.time - q.since);
+      const covered = Fleet.serviceCars(g, p.id, q).length > 0;
+      const warning = g.quick ? (covered ? 6 : 12) : (covered ? 30 : 75);
+      return left <= warning;
+    });
     if (!groups.length) continue;
     groups.sort((a, b) => a.since - b.since);
-    const first = groups[0];
+    // Prefer an uncovered group at this place when it is similarly urgent.
+    const uncovered = groups.filter((q) => !Fleet.serviceCars(g, p.id, q).length);
+    const first = uncovered.length && uncovered[0].since - groups[0].since <= 20 ? uncovered[0] : groups[0];
     const remaining = Math.max(0, Math.ceil(patience(g) - (g.time - first.since) - 1e-8));
     const count = people(groups);
-    if (!best || remaining < best.remaining) {
+    const missing = !Fleet.serviceCars(g, p.id, first).length;
+    const priority = remaining - (missing ? (g.quick ? 3 : 20) : 0);
+    if (!best || priority < bestPriority) {
+      bestPriority = priority;
+      const vehicle = VEHICLES[Fleet.neededVehicle(first.size)].name.toLowerCase();
       best = {
         place: p.id, count, remaining, dest: first.dest,
-        text: "Warning: " + count + " riders in groups at " + p.name + " will walk away in " + remaining +
-          "s. The first group is going to " + g.places[first.dest].name + ".",
+        text: "Warning: " + count + " riders in groups at " + p.name + ". " +
+          (missing ? "No suitable car serves a group of " + first.size + " going to " + g.places[first.dest].name + "." :
+            "A group of " + first.size + " going to " + g.places[first.dest].name + " is still waiting.") +
+          " They leave in " + remaining + "s; use a " + vehicle + " or larger.",
       };
     }
   }
   return best;
+}
+
+export function closingWarning(g: Game): string {
+  if (g.over) return "";
+  const venues = g.places.filter((p) => p.open && !p.home && p.lit && p.inside.length >= (g.quick ? 5 : 8) &&
+    p.changesAt - g.clock <= (g.quick ? 4 : 30)).sort((a, b) => a.changesAt - b.changesAt);
+  for (const p of venues) {
+    const vans = fleetOf(g).filter((c) => {
+      if (c.parked || c.capacity < 6) return false;
+      const r = effectiveRoute(g, c);
+      return !!r && (r.from === p.id || r.to === p.id);
+    });
+    if (!vans.length) return p.name + " closes in " + Math.ceil(p.changesAt - g.clock) + "s with " +
+      p.inside.length + " visitors inside, and no van is assigned there.";
+  }
+  return "";
+}
+
+export function festivalWarning(g: Game): string {
+  if (g.over || g.quick) return "";
+  if (g.clock >= TIMES.festival - 120 && g.clock < TIMES.festival) {
+    return "Festival in " + clockLabel(Math.ceil(TIMES.festival - g.clock)) +
+      ": festival score starts at 0–0. Send vans from " + g.places[Fleet.festivalHome(g)].name +
+      " to Festival Square.";
+  }
+  if (g.clock >= TIMES.festival + 30 && g.clock < TIMES.festival + 60) {
+    return "Festival crowds move in " + Math.ceil(TIMES.festival + 60 - g.clock) + "s to " +
+      Fleet.festivalVenues(g).map((i) => g.places[i].name).join(" and ") + ". Bring those groups to Festival Square.";
+  }
+  if (g.clock >= TIMES.festivalClose - 30 && g.clock < TIMES.festivalClose) {
+    return "Festival Square closes in " + Math.ceil(TIMES.festivalClose - g.clock) +
+      "s. Most groups will need Station; move festival vans to Festival Square–Station.";
+  }
+  return "";
+}
+
+export function investmentText(g: Game): string[] {
+  const out: string[] = [];
+  for (const i of g.investments ?? []) {
+    if (i.kind === "sponsor" && i.waves < 4) {
+      const left = Math.max(0, Math.ceil(i.start + 10 + i.waves * 20 - g.clock));
+      out.push("Sponsored " + g.places[i.place].name + ": groups from " + g.places[i.home].name +
+        " in " + left + "s (" + (4 - i.waves) + " waves left)");
+    }
+  }
+  return out;
 }
 
 function adviceStillValid(g: Game, saved: { text: string; action: Action | null }): boolean {
@@ -1303,19 +2035,40 @@ function adviceStillValid(g: Game, saved: { text: string; action: Action | null 
   const car = "car" in a && a.car !== undefined ? fleet.find((c) => c.id === a.car) : undefined;
   switch (a.type) {
     case "route": {
-      if (!car || !g.places[a.from].open || !g.places[a.to].open) return false;
+      if (!car || a.from === a.to || !g.places[a.from].open || !g.places[a.to].open) return false;
       if (g.bao === 1) return serves({ id: 0, from: a.from, to: a.to, fare: 4, keep: false }, 1, 0);
       if (car.parked || car.dispatch >= 0) return false;
       const current = g.routes.find((r) => r.id === car.route);
       if (current && serves(current, a.from, a.to) && (a.fare === undefined || current.fare === a.fare)) return false;
+      const team = a.cars ?? [a.car];
+      for (const id of team) {
+        const c = fleet.find((x) => x.id === id);
+        if (!c || c.parked || protectedMove(g, c, a.from, a.to)) return false;
+      }
+      // If this was the advised vehicle, discard it when it cannot carry the waiting groups.
+      const need = routeNeed(g, a.from, a.to);
+      if (car.capacity < need && fleet.some((c) => !c.parked && c.capacity >= need && !protectedMove(g, c, a.from, a.to))) return false;
       return true;
     }
+    case "prepare":
+      return a.when !== "festival" || (g.clock < TIMES.festival &&
+        (a.cars ?? [a.car]).every((id) => fleet.some((c) => c.id === id && !c.prepared)));
+    case "upgrade": {
+      const plan = Fleet.upgradePlan(g, a.cars ? fleet.filter((c) => a.cars!.includes(c.id)) : fleet.filter((c) => c.id === a.car));
+      return plan.items.length > 0 && plan.items.length === (a.cars?.length ?? 1) && g.cash >= plan.cost;
+    }
+    case "invest":
+      return !Fleet.investmentError(g, a.kind, a.place);
+    case "lend":
+    case "follow":
+      return true;
     case "fare": {
       const r = g.routes.find((r) => r.id === a.route);
       return !!r && r.fare !== a.fare && fleet.some((c) => !c.parked && effectiveRoute(g, c)?.id === r.id);
     }
     case "buy": {
-      if (!g.places[a.place].open || g.cash < VEHICLES[a.kind].price || g.clock < VEHICLES[a.kind].opens) return false;
+      if (!g.places[a.place].open || g.cash < VEHICLES[a.kind].price ||
+          g.clock < (a.kind === "garage" ? Fleet.garageOpens(g) : VEHICLES[a.kind].opens)) return false;
       if (a.kind === "garage") return !g.places[a.place].garage && g.places.filter((p) => p.garage).length < RULES.maxGarages;
       if (fleet.length >= garageCapacity(g)) return false;
       const large = oversizedGroups(g);
@@ -1353,14 +2106,31 @@ export function advice(g: Game): { text: string; action: AdviceAction | null } {
     // A missed wage bill or an urgent group can interrupt an ordinary suggestion.
     const emergency = g.cash < 0 && saved.action?.type !== "park";
     const urgent = groupWarning(g);
-    const urgentBreak = !!urgent && urgent.remaining <= (g.quick ? 2 : 6) && saved.action?.type === "buy";
+    const urgentBreak = !!urgent && urgent.remaining <= (g.quick ? 2 : 6) && (saved.action?.type === "buy" || saved.action?.type === "invest");
     if (!emergency || age < 1) {
       if (!urgentBreak) return { text: saved.text, action: saved.action };
     }
   }
   // Avoid recomputing an empty or identical suggestion many times within one frame.
-  let fresh = chooseAdvice(g);
-  if (fresh.action?.type === "buy" && !adviceStillValid(g, fresh)) fresh = { text: "", action: null };
+  const initial = chooseAdvice(g);
+  let fresh = refineAdvice(g, initial);
+  if (fresh.action && !adviceStillValid(g, fresh)) fresh = { text: "", action: null };
+  if (initial.action && !fresh.action) {
+    try {
+      adviceSuppressMoves = true;
+      adviceSuppressDispatch = initial.action.type === "dispatch";
+      fresh = refineAdvice(g, chooseAdvice(g));
+      if (fresh.action && !adviceStillValid(g, fresh)) fresh = { text: "", action: null };
+      if (!fresh.action && !adviceSuppressDispatch) {
+        adviceSuppressDispatch = true;
+        fresh = refineAdvice(g, chooseAdvice(g));
+        if (fresh.action && !adviceStillValid(g, fresh)) fresh = { text: "", action: null };
+      }
+    } finally {
+      adviceSuppressMoves = false;
+      adviceSuppressDispatch = false;
+    }
+  }
   g.shownAdvice = { ...fresh, since: g.time };
   return { text: fresh.text, action: fresh.action };
 }
@@ -1398,6 +2168,8 @@ export function publicState(g: Game) {
       at: c.at, target: c.target, capacity: c.capacity, route: c.route, loan: c.loan,
       parked: c.parked, riders: load(c), fatigue: Math.round(c.fatigue * 100) / 100,
       familiar: [...c.homeFamiliar], garage: c.garage, dispatch: c.dispatch,
+        lend: !!c.lend, follow: !!c.follow, prepared: c.prepared ?? null,
+        assigned: Math.round((g.time - (c.assignedAt ?? -100)) * 10) / 10,
     })),
     sorel: g.cars.filter((c) => c.owner === "sorel").map((c) => ({
       id: c.id, x: Math.round(c.x * 100) / 100, z: Math.round(c.z * 100) / 100,
@@ -1407,9 +2179,20 @@ export function publicState(g: Game) {
     sorelFollowIn: g.followAt >= 0 ? Math.max(0, Math.round((g.followAt - g.time) * 10) / 10) : -1,
     links: g.links.map(([a, b]) => ({ a, b })),
     dispatchIn: Math.max(0, Math.round((g.dispatchReady - g.time) * 10) / 10),
+      investments: {
+        sponsor: Fleet.investmentPrice(g, "sponsor"), workshop: Fleet.investmentPrice(g, "workshop"),
+        host: Fleet.investmentPrice(g, "host"),
+        available: g.places.flatMap((p) => (["sponsor", "workshop", "host"] as const)
+          .filter((kind) => (kind !== "host" || p.id === Fleet.festivalHome(g)) && !Fleet.investmentError(g, kind, p.id))
+          .map((kind) => ({ kind, place: p.id, home: kind === "host" ? Fleet.festivalHome(g) : Fleet.sponsorHome(g, p.id) }))),
+        bought: (g.investments ?? []).map((i) => ({ kind: i.kind, place: i.place, home: i.home, active: i.kind === "sponsor" && i.waves < 4 })),
+      },
+      festivalPlan: { home: Fleet.festivalHome(g), gathering: Fleet.festivalGathering(g), regulars: Fleet.returningRegulars(g) },
+      adviceCars: !ad.action ? [] : "cars" in ad.action && ad.action.cars ? [...ad.action.cars] :
+        "car" in ad.action && ad.action.car ? [ad.action.car] : [],
     bao: g.bao, bestMoments: g.bestMoments,
     outing: g.outing ?? null, sweep: g.sweep ?? null,
-    events: eventText(g), warning: groupWarning(g)?.text ?? "",
+    events: [...eventText(g), ...investmentText(g)], warning: [festivalWarning(g), groupWarning(g)?.text ?? "", closingWarning(g)].filter(Boolean).join(" · "),
     player: { x: g.cars[0]?.x ?? 0, z: g.cars[0]?.z ?? 0 },
     advice: ad.text, message: g.message, over: g.over, won: g.won, killedBy: g.killedBy,
   };

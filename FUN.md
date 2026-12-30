@@ -1,5 +1,42 @@
 # FUN — Wen's Cabs
 
+## Latest: fleet orders, later investments and festival clarity
+
+The previous review by three fresh players ended with two who would not play again and one who would. Those reviews were of the preceding build. **The Phase 2 fun gate has not been passed by fresh players:** no new set of three fresh players has reviewed this build. Charles then asked to continue toward the whole game.
+
+Changes:
+- With three or more cars, the normal controls select whole routes or garages. Players can plan a move after closing or at the festival, or let a team follow crowds. Individual drivers remain optional. Q, W, E, R and Space are unchanged.
+- Upgrades start at 3:00 and garages at 3:40 in the full evening. Announced outings start at 3:30, every 45 seconds. From 6:00, cash can sponsor neon or build workshops; from 11:00, Wen can host the festival, including repeat hosting and return trips.
+- Only cars the player permits are lent between garages. A manual reassignment or the start of the festival revokes permission.
+- The festival score is shown from the start, with warnings from 11:00. Returning regulars bring up to 60 riders back. At 14:00 most festival crowds move to two announced venues. Festival visitors now return to Apartments or Station instead of being given their gathering venue as a home.
+- Status and warnings identify uncovered riders and suitable vehicles. Loss messages name the route that lost the most riders and its main cause.
+
+### Offline results
+
+Advice, four opening taxis, buy everything and fixed networks: node tools/playtest.mjs 1,2,3,4,5,6.
+
+| Player | Wins |
+|---|---|
+| Following advice, full evening | 6/6; final cash $1,299–$2,063 |
+| Four opening taxis, full evening | 0/6 |
+| Buy everything, full evening | 0/6 |
+| Permanent network, festival fare $2 | 0/6 |
+| Permanent network, festival fare $4 | 0/6 |
+| Following advice, levels 2 / 3 / 4 / 5 / 98 | 3/6, 6/6, 5/6, 5/6, 3/6 |
+
+Before this revision, the advice player finished full evenings on seeds 1–4 with $2,749–$3,341. On the current six full evenings, every advice suggestion was accepted and no waiting rider had their own location as a destination.
+
+TakeTurn player scripts run offline with tools/compare_players.py:
+- Level 3, 20 seeds: first.py 2/20, script.py 20/20.
+- Full evening, 20 seeds: script.py 18/20, with no refused actions; final cash $367–$2,590. Seed 5 lost the festival 603–677. Seed 8 carried only 912 riders and the script failed to send a car for Bao, although the on-screen advice named a car. The first plan won 9/20 full evenings, with 10 refused actions, in the run immediately before the last small script fixes.
+- Full evening, seeds 1–3: person.py 3/3, screen.py 3/3, four-taxis 0/3, buy-everything 0/3.
+
+The script player still changes routes fairly often; the on-screen advice moves teams less often. On seeds 1–6, following advice caused 23–35 team route orders and 22–31 single-car route orders per full evening, including newly bought cars.
+
+npm run check: 39 tests passed, 90.04% of rule lines covered, build succeeded. tools/proofs.mjs passed. tools/controls.mjs passed keyboard, mouse, label layout, moving a whole route, saving and continuing, and returning from the ending to the title.
+
+Remaining faults: short levels 2 and 98 are still won only half the time by following advice. On short level 4, buying four taxis at the start won 2/6 and buying everything won 1/6. Some scripted full evenings still finish with over $2,000. Screens and script players can still suggest more individual moves than ideal.
+
 ## Predictions, written before comparing variants
 
 - Route mechanic: A1, where everyone leaves together when signs go dark, should reward reading the situation most (sign 1) and separate good, new and lazy players (sign 2). A2 releases groups continuously, so timing should matter less. A3 leaves visitors apart at the curb for two seconds, giving Sorel more chance to take them; it should still reward timing.

@@ -24,6 +24,17 @@ def convert(a):
         out={"type":"route","from":a["start"],"to":a["end"],"car":a.get("car",1)}
         if a.get("fare"): out["fare"]=a["fare"]
         return out
+    if n=="team":
+        cars=[int(x) for x in str(a["cars"]).split(",") if x]
+        base={"car":cars[0],"cars":cars}
+        order=a.get("order","route")
+        if order=="park": return {"type":"park",**base}
+        if order=="upgrade": return {"type":"upgrade",**base}
+        if order=="follow": return {"type":"follow",**base,"allow":True}
+        if order in ("festival","dark"): return {"type":"prepare",**base,"from":a["start"],"to":a["end"],"when":order}
+        out={"type":"route",**base,"from":a["start"],"to":a["end"]}
+        if a.get("fare"): out["fare"]=a["fare"]
+        return out
     if n=="link": return {"type":"link","from":a["start"],"to":a["end"]}
     return {"type":n,**{k:v for k,v in a.items() if k!="name"}}
 

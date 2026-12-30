@@ -1,6 +1,9 @@
 import type { BuyKind, CarKind, FleetRule, RouteRule } from "../data/city";
 
+export type InvestKind = "sponsor" | "workshop" | "host";
+export type PreparedOrder = { from: number; to: number; when: "dark" | "festival" };
 export type Party = {
+  loyal?: boolean;
   id: number; size: number; ids: number[]; dest: number; home: number;
   since: number; reason: string; fare: number; onward: boolean; bao?: boolean;
 };
@@ -13,6 +16,9 @@ export type Place = {
 };
 export type Route = { id: number; from: number; to: number; fare: number; keep: boolean; fareSince?: number };
 export type Car = {
+  lend?: boolean;
+  prepared?: PreparedOrder;
+  follow?: boolean;
   parkedAt?: number;
   id: number; owner: "wen" | "sorel"; kind: CarKind; x: number; z: number;
   at: number; target: number; capacity: number; route: number; parked: boolean;
@@ -24,19 +30,29 @@ export type Car = {
 export type Delivery = { time: number; route: number; place: number; size: number };
 export type Action =
   | { type: "route"; from: number; to: number; fare?: number; car: number; cars?: number[] }
-  | { type: "fare"; route: number; fare: number }
-  | { type: "buy"; kind: BuyKind; place: number; car?: number }
+  | { type: "fare"; route: number; fare: number; routes?: number[] }
+  | { type: "buy"; kind: BuyKind; place: number; car?: number; route?: number; garage?: number }
+  | { type: "upgrade"; car: number; cars?: number[] }
+  | { type: "invest"; kind: InvestKind; place: number }
+  | { type: "prepare"; car: number; cars?: number[]; from: number; to: number; when: "dark" | "festival" | "cancel" }
+  | { type: "follow"; car: number; cars?: number[]; allow: boolean }
+  | { type: "lend"; car: number; cars?: number[]; allow: boolean }
   | { type: "park"; car: number; cars?: number[] }
   | { type: "dispatch"; place: number }
   | { type: "sell"; car: number }
   | { type: "link"; from: number; to: number }
   | { type: "keep"; route: number };
 
-export type LossRecord = { kind: "route" | "seats" | "fare" | "late" | "walked"; place: number; dest: number; count: number };
+export type LossRecord = { kind: "route" | "seats" | "fare" | "late" | "walked"; place: number; dest: number; count: number; cause?: "route" | "seats" | "fare" | "late" | "walked" };
 export type Outing = { home: number; dest: number; at: number };
 export type Sweep = { place: number; start: number; end: number; chargeEnd: number };
 
 export type Game = {
+  regulars?: number;
+  investments?: { kind: InvestKind; place: number; home: number; start: number; waves: number; cost: number }[];
+  workshops?: number[];
+  lastRouteOrder?: number;
+  lastFareAdvice?: number;
   outing?: Outing | null;
   sweep?: Sweep | null;
   losses?: LossRecord[];

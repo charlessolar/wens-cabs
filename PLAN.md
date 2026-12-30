@@ -48,6 +48,8 @@ No subagents were available in Phase 2, so one agent completed T1–T6 in sequen
 
 ## Next step
 
+After the second set of three fresh players, route and garage orders, later investments, consent-based lending and clearer festival, status and loss messages were added. A gray title-to-end path with saving and practice shifts was also added. See the latest FUN.md and LOG.md entries.
+
 After three fresh players reviewed the gray build, one would play again and two would not. Phase 2 was revised as described at the top of DESIGN.md: the evening is 16 minutes, with announced group outings, paired closings, and Sorel discounts followed by recharging. The opening remains the same.
 
 Stop at the Phase 2 gate. A new review by three fresh subagents is still required. Phase 3 has not started.

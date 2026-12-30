@@ -28,6 +28,7 @@ export const TIMES = {
 
 export const RULES = {
   startCash: 120,
+  earlyGarage: 220,
   garageSpaces: 4,
   maxGarages: 4,
   parkedWage: 1,

@@ -150,7 +150,7 @@ export function createView(root: HTMLElement) {
       const price = "Sorel $" + p.sorelFare +
         (p.priceChangesAt !== Infinity ? " → $" + p.sorelNextFare : "") + (sweep ? " · big cars $1" : "");
       const urgent = g.over ? [] : p.queue.filter((q) => !q.bao && q.size > 2 &&
-        (g.quick ? 16 : 75) - (g.time - q.since) <= (g.quick ? 5 : 15));
+        (g.quick ? 16 : 75) - (g.time - q.since) <= (g.quick ? 10 : 30));
       const leaving = urgent.reduce((n, q) => n + q.size, 0);
       const leaveIn = urgent.length ? Math.max(0, Math.ceil((g.quick ? 16 : 75) - (g.time - Math.min(...urgent.map((q) => q.since))))) : 0;
       const warning = urgent.length ? "\n⚠ " + leaving + " leaving on foot in " + leaveIn + "s" : "";
@@ -187,7 +187,7 @@ export function createView(root: HTMLElement) {
     for (const [id, c] of cars) if (!live.has(id)) { scene.remove(c.group); cars.delete(id); }
     active.forEach((r, k) => {
       const a = g.places[r.from], b = g.places[r.to];
-      label(n++, (r.from + 1) + "↔" + (r.to + 1) + " $" + r.fare + (r.keep ? " keep" : ""), (a.x + b.x) / 2, .3, a.z + .25 + (k % 3) * .3, "fare", { route: r.id });
+      label(n++, (r.from + 1) + "↔" + (r.to + 1) + " $" + r.fare + (g.cars.some((c) => c.owner === "wen" && c.route === r.id && c.lend) ? " lends" : ""), (a.x + b.x) / 2, .3, a.z + .25 + (k % 3) * .3, "fare", { route: r.id });
     });
     for (let i = n; i < labels.length; i++) labels[i].hidden = true;
     arrangeLabels(labels.slice(0, n));

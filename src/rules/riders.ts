@@ -1,5 +1,6 @@
 import { LEVELS, PLACES, TIMES, VEHICLES, DRIVERS, RULES } from "../data/city";
 import type { CarKind } from "../data/city";
+import { festivalGathering, festivalVenues } from "./fleet";
 import type { Car, Game, Party, Place, Visitor } from "./types";
 
 export function random(g: Game): number {
@@ -35,7 +36,8 @@ export function chooseVenue(g: Game, home: number): number {
   if (!open.length) return 1;
   const weight = (p: Place) => {
     let w = p.attraction / (dist(g.places[home], p) + 4);
-    if (g.clock >= TIMES.festival && p.id === 6) w *= 4;
+    if (g.clock >= TIMES.festival && p.id === 6) w *= g.quick ? 4 : 8;
+    if (!g.quick && (g.investments ?? []).some((i) => i.kind === "sponsor" && i.place === p.id && g.clock < i.start + 80)) w *= 2;
     if (g.clock >= TIMES.festivalClose && home === 6) w *= 1;
     return w;
   };
@@ -48,7 +50,10 @@ export function spawn(g: Game, home?: number) {
   let h = home ?? 0;
   if (home === undefined && g.places[4]?.open) {
     const r = random(g);
-    if (g.clock >= TIMES.festival && g.clock < TIMES.festivalClose) h = r < 0.8 ? 0 : 4;
+    if (g.clock >= TIMES.festival && g.clock < TIMES.festivalClose) {
+      const gathering = festivalGathering(g);
+      h = g.quick ? (r < 0.8 ? 0 : 4) : (r < 0.8 ? gathering : (gathering === 0 ? 4 : 0));
+    }
     else if (g.clock >= TIMES.festivalClose) h = r < 0.25 ? 0 : 4;
     else h = r < 0.5 ? 0 : 4;
   }
@@ -60,6 +65,25 @@ export function spawn(g: Game, home?: number) {
       g.places[origin].queue.push(single(g, origin, dest));
       return;
     }
+  }
+  if (home === undefined && !g.quick && g.clock >= TIMES.festival + 60 && g.clock < TIMES.festivalClose) {
+    const venues = festivalVenues(g);
+    // Most later festival visitors leave Noodle Hall or the other announced venue.
+    const id = g.nextRider;
+    if (id % 6 !== 0) {
+      const origin = venues[id % 2];
+      g.places[origin].queue.push(single(g, h, 6));
+      const q = g.places[origin].queue[g.places[origin].queue.length - 1];
+      q.home = g.places[h].home ? h : 0;
+      return;
+    }
+  }
+  if (home === undefined && !g.quick && !g.places[h].home) {
+    const residence = g.nextRider % 2 === 0 ? 4 : 0;
+    const q = single(g, residence);
+    if (q.dest === h) q.dest = 6;
+    g.places[h].queue.push(q);
+    return;
   }
   g.places[h].queue.push(single(g, h));
 }
@@ -127,6 +151,10 @@ export function enterVenue(g: Game, p: Place, q: Party) {
       }
       if (existing) {
         existing.ids.push(q.ids[i]); existing.size++;
+        if (!g.quick && (existing.size === 5 || existing.size === 7)) {
+          // Growing past a vehicle's seats starts a new warning period.
+          existing.since = Math.max(existing.since, g.time - RULES.patience + 40);
+        }
       } else {
         p.queue.push(party(g, [{ id: q.ids[i], home: q.home, onward: true }], q.home));
       }

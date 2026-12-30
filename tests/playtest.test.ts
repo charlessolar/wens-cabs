@@ -113,7 +113,8 @@ describe("changes after the Phase 2 playtest", () => {
     stepGame(g);
     expect(g.over).toBe(true);
     expect(g.killedBy).toContain("Sorel carried 40");
-    expect(g.killedBy).toContain("Sorel reached 30 riders before your cars did");
+    expect(g.killedBy).toContain("Noodle Hall–Station, 30 riders lost");
+    expect(g.killedBy).toContain("30 took Sorel before your assigned cars could collect them");
     expect(g.killedBy).not.toContain("gave up waiting");
 
     const short = startGame(1, 3);

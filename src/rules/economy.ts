@@ -22,7 +22,8 @@ export function carWage(g: Game, c: Car): number {
 export function wageBill(g: Game): number {
   if (g.fleetRule === "dull") return 0;
   return fleetOf(g).reduce((n, c) => n + carWage(g, c), 0) +
-    (g.places.filter((p) => p.garage).length - 1) * VEHICLES.garage.wage;
+    (g.places.filter((p) => p.garage).length - 1) * VEHICLES.garage.wage +
+    (g.workshops ?? []).length * 10;
 }
 export function pay(g: Game, amount: number) {
   g.cash -= amount;
@@ -59,13 +60,14 @@ export function garageCapacity(g: Game) {
   return g.places.filter((p) => p.garage).length * RULES.garageSpaces;
 }
 
-export function buy(g: Game, kind: BuyKind, place: number, selected?: number): string | null {
+export function buy(g: Game, kind: BuyKind, place: number, selected?: number, direct?: { route?: number; garage?: number }): string | null {
   const spec = VEHICLES[kind];
   if (!spec) return "Choose a taxi, van, big van or garage.";
   if (g.mode === "routes") return "This practice shift has a fixed fleet. Draw routes and set fares.";
   const p = g.places[place];
   if (!p || !p.open) return "Choose an open place.";
-  if (g.clock < spec.opens) return spec.name + " opens at " + Math.floor(spec.opens / 60) + ":" + String(spec.opens % 60).padStart(2, "0") + ".";
+  const opens = kind === "garage" && !g.quick ? RULES.earlyGarage : spec.opens;
+  if (g.clock < opens) return spec.name + " opens at " + Math.floor(opens / 60) + ":" + String(opens % 60).padStart(2, "0") + ".";
   if (g.cash < spec.price) return "Need $" + Math.ceil(spec.price - g.cash) + " more for a " + spec.name.toLowerCase() + ".";
   if (kind === "garage") {
     if (p.garage) return "This place already has a garage.";
@@ -78,13 +80,17 @@ export function buy(g: Game, kind: BuyKind, place: number, selected?: number): s
   const garages = g.places.filter((q) => q.garage).sort((a, b) => dist(a, p) - dist(b, p) || a.id - b.id);
   const base = garages[0];
   // A full garage cannot house another car; use another garage with space.
-  const freeBase = garages.find((q) => fleetOf(g).filter((c) => c.garage === q.id).length < RULES.garageSpaces) ?? base;
+  const requested = direct?.garage !== undefined ? garages.find((q) => q.id === direct.garage) : undefined;
+  if (requested && fleetOf(g).filter((c) => c.garage === requested.id).length >= RULES.garageSpaces)
+    return requested.name + " garage is full. Choose another garage or upgrade these cars.";
+  const freeBase = requested ?? garages.find((q) => fleetOf(g).filter((c) => c.garage === q.id).length < RULES.garageSpaces) ?? base;
   const c = addCar(g, "wen", kind, freeBase.id);
   g.cash -= spec.price; g.spent += spec.price;
   const chosen = g.cars.find((x) => x.id === selected && x.owner === "wen");
   const chosenRoute = chosen ? effectiveRoute(g, chosen) : undefined;
-  const r = chosenRoute && (chosenRoute.from === place || chosenRoute.to === place) ? chosenRoute :
-    [...g.routes].reverse().find((r) => r.from === place || r.to === place);
+  const directRoute = direct?.route !== undefined ? g.routes.find((r) => r.id === direct.route) : undefined;
+  const r = directRoute ?? (chosenRoute && (chosenRoute.from === place || chosenRoute.to === place) ? chosenRoute :
+    [...g.routes].reverse().find((r) => r.from === place || r.to === place));
   c.route = r?.id ?? -1;
   g.message = "Bought " + spec.name.toLowerCase() + " for $" + spec.price + ". " + c.driver + " is driving.";
   return null;
@@ -116,7 +122,27 @@ export function routeDemand(g: Game, r: Route): number {
   return n;
 }
 
+// Lending is opt-in for each car. Any revoked permission returns the car to its assigned route.
+export function recallLoans(g: Game) {
+  for (const c of fleetOf(g)) {
+    if (c.loan < 0) continue;
+    const own = g.routes.find((r) => r.id === c.route);
+    const loan = g.routes.find((r) => r.id === c.loan);
+    const linked = !!loan && [...[loan.from, loan.to].filter((i) => g.places[i].garage),
+      ...fleetOf(g).filter((x) => x.route === loan.id).map((x) => x.garage)]
+      .some((p) => p !== c.garage && connected(g, c.garage, p));
+    if (!c.lend || !own || own.keep || !linked) {
+      c.loan = -1;
+      if (!c.passengers.length && c.dispatch < 0 && !c.parked && own) {
+        if (c.at >= 0) c.wait = Math.min(c.wait, 0.1);
+        else c.target = betterEnd(g, c, own);
+      }
+    }
+  }
+}
+
 export function shareCars(g: Game) {
+  recallLoans(g);
   if (!g.links.length || g.clock < TIMES.share) return;
   const fleet = fleetOf(g);
   const active = fleet.filter((c) => !c.parked);
@@ -127,7 +153,7 @@ export function shareCars(g: Game) {
     const candidates = active.filter((c) => {
       if (c.passengers.length || c.loan >= 0 || c.dispatch >= 0 || c.route < 0 || c.route === r.id) return false;
       const own = g.routes.find((x) => x.id === c.route);
-      if (!own || own.keep || c.fatigue >= 0.85) return false;
+            if (!own || own.keep || !c.lend || c.fatigue >= 0.85) return false;
       const same = active.filter((x) => x.route === own.id && x.loan < 0);
       if (same.length <= 1) return false;
       const remaining = same.filter((x) => x !== c).reduce((n, x) => n + x.capacity, 0);

@@ -2,7 +2,19 @@
 
 Status: Phase 2 gray build of chosen pitch A. The full evening is playable in gray; final presentation comes later.
 
-## Current Phase 2 revision after fresh playtests
+## Current revision: route orders, investments and festival
+
+This section supersedes conflicting details below. Pitch A remains: Wen's human drivers carry groups that leave venues together, while cheaper driverless Sorel cars compete.
+
+- From three cars onward, the bottom panel selects whole routes or garages. Q, W, E and R act on the selection; individual drivers remain available. A route can be told to follow crowds or to move after its venue closes or when the festival starts. Space retains all free-car dispatch, protecting festival cars from being sent away.
+- From 3:00, cars can be upgraded without using garage space. Garages are available from 3:40 in the full evening. Announced group outings begin at 3:30 and repeat every 45 seconds, announced 30 seconds ahead.
+- From 6:00, spare cash can sponsor a venue's neon, bringing groups and attracting Sorel, or build a workshop that makes a garage's cars 35% faster for extra maintenance. From 11:00, Wen can host festival groups that prefer Wen. Hosting can be repeated after the previous guests arrive, at a higher price; after Festival Square closes it brings returning groups.
+- Linked garages lend only cars the player permits. Reassigning a car revokes permission, and the festival starts with all cars keeping their assigned routes.
+- The festival score is visible from the beginning and warns two minutes ahead that it starts at 0–0. Up to 60 returning regulars connect the earlier evening to the festival. At 14:00 most festival crowds move to two announced venues; at 15:00 Festival Square closes and most groups head to Station.
+- Status and warnings name riders without a suitable car. Uncovered groups are reported immediately in the full evening; other groups warn 30 seconds before leaving. Loss messages name the route with the most lost riders and the main cause there.
+- A gray title screen starts the full evening, continues a saved game, or opens a practice shift. The game saves automatically; pause and ending screens return to the title.
+
+## Previous Phase 2 revision after fresh playtests
 
 The first five minutes, including the first venue closings and the first van carrying groups that Sorel's two-seaters cannot, are kept. The full evening now lasts 16 minutes. Where this section differs from the earlier design below, this section is current.
 

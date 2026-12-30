@@ -1,8 +1,11 @@
-import { LEVELS, TIMES } from "../data/city";
-import type { Game, LossRecord, Party, Place } from "./types";
+import { LEVELS, RULES, TIMES } from "../data/city";
+import type { Car, Game, LossRecord, Party, Place } from "./types";
+import { desiredFare, sorelFareFor } from "./game";
+import { driverProfile } from "../data/city";
 import { newVisitor, party, people, random } from "./riders";
 import { effectiveRoute, fleetOf, serves } from "./economy";
 
+const patienceLimit = (g: Game) => g.quick ? 16 : RULES.patience;
 export const clockLabel = (t: number) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
 export function charging(g: Game): boolean {
@@ -12,14 +15,14 @@ export function sweeping(g: Game): boolean {
   return !!g.sweep && g.clock >= g.sweep.start && g.clock < g.sweep.end;
 }
 
-export function recordLoss(g: Game, kind: LossRecord["kind"], place: number, dest: number, count: number) {
+export function recordLoss(g: Game, kind: LossRecord["kind"], place: number, dest: number, count: number, cause?: LossRecord["cause"]) {
   g.losses ??= [];
-  const r = g.losses.find((x) => x.kind === kind && x.place === place && x.dest === dest);
+  const r = g.losses.find((x) => x.kind === kind && x.place === place && x.dest === dest && x.cause === cause);
   if (r) r.count += count;
-  else g.losses.push({ kind, place, dest, count });
+  else g.losses.push({ kind, place, dest, count, ...(cause ? { cause } : {}) });
 }
 
-export function whyMissed(g: Game, p: Place, q: Party): LossRecord["kind"] {
+export function whyMissed(g: Game, p: Place, q: Party, rival?: Car): LossRecord["kind"] {
   const fleet = fleetOf(g).filter((c) => !c.parked);
   const fitting = fleet.filter((c) => c.capacity >= q.size);
   const serving = fleet.filter((c) => {
@@ -29,13 +32,26 @@ export function whyMissed(g: Game, p: Place, q: Party): LossRecord["kind"] {
   if (!serving.length) return fitting.length || !fleet.length ? "route" : "seats";
   const able = serving.filter((c) => c.capacity >= q.size);
   if (!able.length) return "seats";
-  const fares = able.map((c) => {
-    const r = c.dispatch === p.id ? g.routes.find((r) => serves(r, p.id, q.dest)) : effectiveRoute(g, c);
-    return r?.fare ?? 4;
-  });
+  const fareOf = (c: Car) => {
+    if (c.dispatch === p.id) return g.routes.find((r) => serves(r, p.id, q.dest))?.fare ??
+      (p.home ? desiredFare(g, p.id, q.dest) : 4);
+    return effectiveRoute(g, c)?.fare ?? 4;
+  };
+  const fares = able.map(fareOf);
   const best = Math.min(...fares);
-  const limit = q.size <= 3 ? 4 : 6;
-  if (best > limit || best > p.sorelFare) return "fare";
+  const waited = g.time - q.since > patienceLimit(g) * .65;
+  const accepting = able.filter((c) => {
+    if (g.routeRule === "dull") return true;
+    const familiar = c.homeFamiliar.includes(p.id) ||
+      (!g.quick && driverProfile(c.driver).trait === "local" && driverProfile(c.driver).favorite === p.id);
+    const limit = waited ? 6 : Math.min(6, (q.size <= 3 ? 4 : 6) + (familiar ? 2 : 0));
+    return fareOf(c) <= limit;
+  });
+  if (!accepting.length) return "fare";
+  const rivalFare = rival ? sorelFareFor(g, rival, p) : p.sorelFare;
+  const present = accepting.some((c) => (!c.passengers.length || c.deliver === q.dest) &&
+    (c.at === p.id || c.target === p.id));
+  if (present && best > rivalFare && g.routeRule !== "dull") return "fare";
   return "late";
 }
 
@@ -43,19 +59,43 @@ export function largestLoss(g: Game): string {
   const losses = g.losses ?? [];
   const period = !g.quick && g.clock >= TIMES.festival ? " during the festival" : "";
   if (!losses.length) return "";
+  // Find the two-way route where the most riders were lost, then explain that route.
+  const groups = new Map<string, LossRecord[]>();
+  for (const l of losses) {
+    const key = Math.min(l.place, l.dest) + ":" + Math.max(l.place, l.dest);
+    const list = groups.get(key) ?? [];
+    list.push(l);
+    groups.set(key, list);
+  }
+  const sum = (ls: LossRecord[]) => ls.reduce((n, l) => n + l.count, 0);
+  const priority = (ls: LossRecord[]) => sum(ls);
+  const worst = [...groups.values()].sort((a, b) => priority(b) - priority(a))[0];
   const kinds: LossRecord["kind"][] = ["route", "seats", "fare", "late", "walked"];
-  const total = (k: LossRecord["kind"]) => losses.filter((x) => x.kind === k).reduce((n, x) => n + x.count, 0);
+  const causeOf = (l: LossRecord) => l.kind === "walked" && l.cause ? l.cause : l.kind;
+  const total = (k: LossRecord["kind"]) => sum(worst.filter((l) => causeOf(l) === k));
   const kind = kinds.slice().sort((a, b) => total(b) - total(a))[0];
-  const worst = losses.filter((x) => x.kind === kind).sort((a, b) => b.count - a.count)[0];
+  const main = worst.filter((l) => causeOf(l) === kind);
   const n = total(kind);
-  const from = g.places[worst.place].name, to = g.places[worst.dest].name;
-  const where = worst.place === worst.dest ? from : from + " to " + to;
+  const routeTotal = sum(worst);
+  const from = g.places[Math.min(worst[0].place, worst[0].dest)].name;
+  const to = g.places[Math.max(worst[0].place, worst[0].dest)].name;
+  const where = from === to ? from : from + "–" + to;
+  const walked = sum(main.filter((l) => l.kind === "walked"));
+  const sorel = n - walked;
+  const direction = [...new Set(main.map((l) => l.place))].sort((a,b) =>
+    sum(main.filter(l => l.place === b)) - sum(main.filter(l => l.place === a)))[0];
+  const outcome = [
+    sorel ? sorel + " took Sorel" : "",
+    walked ? walked + " walked away" : ""
+  ].filter(Boolean).join(" and ");
+  const prefix = "Biggest loss" + period + ": " + where + ", " + routeTotal + " riders lost. ";
+  const detail = (reason: string) => outcome + " " + reason + " Main pickup: " + g.places[direction].name + ". ";
   switch (kind) {
-    case "route": return "Biggest loss" + period + ": " + n + " riders took Sorel where you had no route. The most were lost from " + where + " (" + worst.count + "). Draw routes to the destinations riders need.";
-    case "seats": return "Biggest loss" + period + ": Sorel carried " + n + " riders in groups that your cars on those routes could not fit. The most were lost from " + where + " (" + worst.count + "). Use larger vans for larger groups.";
-    case "fare": return "Biggest loss" + period + ": " + n + " riders chose Sorel because your fare was higher. The most were lost from " + where + " (" + worst.count + "). Lower fares where Sorel competes, and charge more only for groups Sorel cannot carry.";
-    case "late": return "Biggest loss" + period + ": Sorel reached " + n + " riders before your cars did. The most were lost from " + where + " (" + worst.count + "). Move or send free cars there before the crowd leaves.";
-    case "walked": return "Biggest loss" + period + ": " + n + " riders gave up waiting and walked home. The most were lost from " + where + " (" + worst.count + "). Send a car that fits them before the warning runs out.";
+    case "route": return prefix + detail("because no active car served those riders.") + "Draw this route or move a route or garage here.";
+    case "seats": return prefix + detail("because your cars here were too small for their groups.") + "Send or upgrade to larger vans for this route.";
+    case "fare": return prefix + detail("because of your fare on this route.") + "Lower the fare here with W when Sorel competes.";
+    case "late": return prefix + detail("before your assigned cars could collect them.") + "Move another route here or send free cars before crowds leave.";
+    case "walked": return prefix + detail("after waiting too long.") + "Send a car that fits them before the warning runs out.";
   }
 }
 
@@ -67,9 +107,10 @@ function once(g: Game, key: string, t: number): boolean {
 
 export function nextOuting(g: Game): number {
   if (!g.quick) {
-    const first = TIMES.outings;
-    if (g.clock < first) return first;
-    return first + (Math.floor((g.clock - first) / 50) + 1) * 50;
+    const first = 210;
+    // Groups gather between closings, starting while the first garage fills up.
+    const n = Math.max(0, Math.floor((g.clock - first) / 45) + 1);
+    return g.clock < first ? first : first + n * 45;
   }
   const begin = LEVELS[g.level].begin;
   return begin + (Math.floor(g.time / 12) + 1) * 12;
@@ -77,7 +118,7 @@ export function nextOuting(g: Game): number {
 
 function outingsEnabled(g: Game) {
   if (g.routeRule === "dull") return false;
-  if (!g.quick) return g.clock >= TIMES.outings - 15 && g.clock < TIMES.bao;
+  if (!g.quick) return g.clock >= 180 && g.clock < TIMES.bao;
   return g.level >= 3 && g.level <= 5;
 }
 
@@ -114,12 +155,14 @@ function releaseOuting(g: Game) {
     const take = singles.splice(0, Math.min(6, singles.length));
     for (const q of take) p.queue.splice(p.queue.indexOf(q), 1);
     const joined = party(g, take.map((q) => ({ id: q.ids[0], home: o.home, onward: false })), dest);
-    joined.since = Math.min(...take.map((q) => q.since));
+    // A newly formed group gives the player time to send a large enough car.
+    joined.since = Math.max(Math.min(...take.map((q) => q.since)), g.time - patienceLimit(g) + (g.quick ? 10 : 45));
     joined.reason = "Friends going out together";
     p.queue.push(joined);
   }
   const late = g.clock >= TIMES.big;
-  const sizes = g.quick ? (late ? [6, 6, 5, 7] : [5, 6, 5]) : late ? [5, 7, 6] : [5, 6, 2, 1];
+  const sizes = g.quick ? (late ? [6, 6, 5, 7] : [5, 6, 5]) : late ? [5, 7, 6] :
+    g.clock < TIMES.outings ? [4, 5, 2] : [5, 6, 2, 1];
   for (const size of sizes) {
     const q = party(g, Array.from({ length: size }, () => newVisitor(g, o.home)), dest);
     q.reason = "Friends going out together";
@@ -136,7 +179,7 @@ export function updateEvents(g: Game) {
   }
   if (outingsEnabled(g)) {
     if (!g.outing) {
-      const lead = g.quick ? 3 : 15;
+      const lead = g.quick ? 3 : 30;
       const at = nextOuting(g);
       if (at - g.clock <= lead + 1e-8 && !g.milestones.includes("outing:" + at)) announceOuting(g, at);
     }
@@ -146,7 +189,7 @@ export function updateEvents(g: Game) {
   // Shared garages: two venues close together, so the player must split the fleet.
   const pairs = !g.quick ? [TIMES.share + 30, TIMES.share + 85, TIMES.big + 65] : [];
   for (const t of pairs) {
-    if (once(g, "pair-warning:" + t, t - 15)) {
+    if (once(g, "pair-warning:" + t, t - 30)) {
       const west = g.places.filter((p) => [1, 2, 3].includes(p.id) && p.open && p.lit)
         .sort((a, b) => b.inside.length - a.inside.length || a.id - b.id)[0];
       const east = g.places[5];
@@ -154,7 +197,7 @@ export function updateEvents(g: Game) {
       if (west && second && west !== second) {
         west.changesAt = t;
         second.changesAt = t + 1;
-        g.message = west.name + " and " + second.name + " will close together in 15 seconds. Split your cars or share them between garages.";
+        g.message = west.name + " and " + second.name + " will close together in 30 seconds. Move a route or garage for each venue.";
       }
     }
   }
@@ -169,7 +212,7 @@ export function updateEvents(g: Game) {
     pool.sort((a, b) => (b.inside.length + people(b.queue)) - (a.inside.length + people(a.queue)) || a.id - b.id);
     const pick = pool[0];
     if (pick) {
-      const warn = g.quick ? 3 : 15, active = g.quick ? 8 : 40, charge = g.quick ? 8 : 30;
+      const warn = g.quick ? 3 : 25, active = g.quick ? 8 : 40, charge = g.quick ? 8 : 30;
       g.sweep = { place: pick.id, start: g.clock + warn, end: g.clock + warn + active, chargeEnd: g.clock + warn + active + charge };
       g.message = "Sorel's six-seat cars will take groups for $1 at " + pick.name + " in " + warn + " seconds.";
     }

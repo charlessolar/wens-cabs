@@ -266,7 +266,7 @@ describe("the evening", () => {
     for (let i = 0; i < 12; i++) addParty(g, 5, 4, 1);
     shareCars(g);
     expect(g.loans).toBe(0);
-    applyAction(g, { type: "keep", route: source.id });
+    // Linking alone never lends cars away from the player's route.
     expect(applyAction(g, { type: "link", from: 0, to: 4 })).toBe(true);
     shareCars(g);
     expect(g.loans).toBe(0);

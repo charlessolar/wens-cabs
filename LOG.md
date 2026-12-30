@@ -1,5 +1,16 @@
 # Wen's Cabs — Log
 
+## 2026-12-30 — Phase 2 second revision: fleet orders and later choices
+
+**What got better.** The player now commands routes and garages, has later investments, decides which cars may be lent, and gets clearer festival, status and loss messages. Pitch A is unchanged. A gray title screen, saving and continuing, practice shifts, and a return path from the ending were added so a full game can be played from title to end.
+
+**Results.** npm run check passed 39 tests and built the game. Following advice won 6/6 full evenings; four opening taxis, buying everything and both fixed networks won 0/6. Browser controls and genre proofs passed. See FUN.md.
+
+**What went wrong.** An early version made fixed networks too strong and created festival visitors whose destination was the place they stood. Both were corrected. A first TakeTurn soak on three full evenings did not finish any fight in several minutes and was stopped; shorter levels are better suited to live soaks.
+
+**Next.** Charles asked to continue through the remaining phases without waiting for another fresh-player review. The lack of that review remains recorded.
+
+
 ## 2026-12-30 — Phase 2 revision after fresh players
 
 **What got better.** Three fresh players all liked the first closings and the first van, but only one would play again. The opening is unchanged. The full evening is now 16 minutes instead of 23. From 5:30, announced groups leave Apartments and Station between venue closings; later, two venues close together. From 11:00, Sorel's six-seat cars announce a group discount at one venue and then recharge, so the player changes where to compete. Pitch A and the gray look remain.

@@ -19,6 +19,8 @@ GOOD = [
  ("Match fares to riders and Sorel", "change_fares", "return fares(s)", 1),
  ("Buy vehicles while keeping wage money", "purchase", "return buying(s)", 1.5),
  ("Link garages to share empty cars", "link", "return sharing(s)", 2),
+ ("Invest spare cash in the right place", "invest", "return investing(s)", 2),
+ ("Prepare a team before the festival", "prepare", "return preparing(s)", 2),
 ]
 
 def good(late=False, changes=None):
@@ -145,6 +147,10 @@ if s.garageSpaces > 0 and s.cash >= PRICES["{kind}"] + s.bill:
 """}))
 write("always-save", good(changes={"purchase": None}))
 write("buy-everything", good(changes={"purchase": """
+if not s.over and s.level == 0 and s.investments.available:
+    option = s.investments.available[0]
+    return do.invest(kind=option.kind, place=option.place)
+
 if s.over or s.mode == "routes" or not s.routes:
     return
 if s.garageSpaces <= 0:
@@ -206,6 +212,29 @@ def screen_action(s):
     m = re.fullmatch(r"Sell " + car + r"\.", text)
     if m and driver(m[1]) is not None:
         return do.sell(car=driver(m[1]))
+    highlighted = [c for c in s.cars if c.id in s.adviceCars]
+    m = re.fullmatch(r"Move \d+ cars(?: from (?:" + names + r")–(?:" + names + r"))?(?: \(\d+ vans?\))? to (" + names + r")–(" + names + r")(?: at \$(\d+))?\.", text)
+    if m and highlighted:
+        return do.team(cars=ids_text(highlighted), order="route", start=place[m[1]], end=place[m[2]], fare=int(m[3]) if m[3] else 0)
+    m = re.fullmatch(r"Plan for .+ to move to (" + names + r")–(" + names + r") (when the festival starts|after closing)\.", text)
+    if m and highlighted:
+        return do.team(cars=ids_text(highlighted), order="festival" if m[3] == "when the festival starts" else "dark", start=place[m[1]], end=place[m[2]], fare=0)
+    if text.startswith("Upgrade ") and highlighted:
+        return do.team(cars=ids_text(highlighted), order="upgrade", start=0, end=1, fare=0)
+    m = re.match(r"Sponsor (" + names + r") for \$", text)
+    if m:
+        return do.invest(kind="sponsor", place=place[m[1]])
+    m = re.match(r"Build a workshop at (" + names + r") garage for \$", text)
+    if m:
+        return do.invest(kind="workshop", place=place[m[1]])
+    if text.startswith("Host the festival for $"):
+        return do.invest(kind="host", place=s.festivalPlan.home)
+    m = re.fullmatch(r"(Park|Resume) \d+ cars, including " + car + r"\.", text)
+    if m and highlighted:
+        return do.team(cars=ids_text(highlighted), order="park", start=0, end=1, fare=0)
+    m = re.fullmatch(r"Send free cars to (" + names + r"); keep other festival cars where they are\.", text)
+    if m:
+        return do.dispatch(place=place[m[1]])
     return None
 """
 
