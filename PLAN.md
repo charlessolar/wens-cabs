@@ -19,25 +19,46 @@ Sprint 1.1: the player can route taxis to lit venues and buy vans to carry home 
 
 | Task | Owner | Chapter | Files | Waits for | Status | Done when |
 |---|---|---|---|---|---|---|
-| T1. Shared types, data, bookmarks, CODE.md | Coordinator | brief.md, team.md | src/rules/types.ts, src/data/, taketurn.json, CODE.md | — | Open | Check passes; TakeTurn still connects; levels load |
-| T2. Mechanic room A: routes and groups; 3 rules variants | Subagent A | rules.md, choices.md | src/rules/riders.ts, src/rules/venues.ts, tests/riders.test.ts, taketurn/room-a.py | T1 | Open | P02, P04, P05, P18; three players compared |
-| T3. Mechanic room B: vehicles versus wages; 3 rules variants | Subagent B | genre-tycoon.md, genre-simulation.md, rewards.md | src/rules/fleet.ts, src/rules/economy.ts, tests/economy.test.ts, taketurn/room-b.py | T1 | Open | P07, P08, P11, G01; three players compared |
-| T4. Gray controls, then fun.py and player scripts | Subagent C | controls.md, tests.md | src/main.ts, src/draw/, src/screens/, taketurn/fun.py, taketurn/players.py | T1 | Open | Real-key run of P05–P10; F08 rejects dull and random versions |
-| T5. Combine mechanics; rough Sorel and later promises | Subagent A | rules.md, enemies.md, shape.md | src/rules/, tests/ | T2, T3 | Open | Combined fun signs improve; win and loss; P13, rough P14–P15 |
-| T6. Live play, losing/slow/screen scripts, soaks, climbing | Coordinator | tests.md, feedback.md | taketurn/script.py, taketurn/first.py, taketurn/person.py, taketurn/screen.py, FUN.md | T4, T5 | Open | Phase 2 gate passes |
+| T1. Shared types, data, bookmarks, CODE.md | Coordinator | brief.md, team.md | src/rules/types.ts, src/data/, taketurn.json, CODE.md | — | Done. Shared data and levels load; TakeTurn connects. | Check passes; TakeTurn still connects; levels load |
+| T2. Mechanic room A: routes and groups; 3 rules variants | Subagent A | rules.md, choices.md | src/rules/riders.ts, src/rules/venues.ts, tests/riders.test.ts, taketurn/room-a.py | T1 | Done. Three route variants compared on eight seeds; A1 kept. | P02, P04, P05, P18; three players compared |
+| T3. Mechanic room B: vehicles versus wages; 3 rules variants | Subagent B | genre-tycoon.md, genre-simulation.md, rewards.md | src/rules/fleet.ts, src/rules/economy.ts, tests/economy.test.ts, taketurn/room-b.py | T1 | Done. Three fleet variants compared; B1 kept; tycoon and simulation proofs passed. | P07, P08, P11, G01; three players compared |
+| T4. Gray controls, then fun.py and player scripts | Subagent C | controls.md, tests.md | src/main.ts, src/draw/, src/screens/, taketurn/fun.py, taketurn/players.py | T1 | Done. Browser keyboard and mouse checks passed; fun.py rejected both controls. | Real-key run of P05–P10; F08 rejects dull and random versions |
+| T5. Combine mechanics; rough Sorel and later promises | Subagent A | rules.md, enemies.md, shape.md | src/rules/, tests/ | T2, T3 | Done. Combined signs 1 and 2 improved over each mechanic alone. | Combined fun signs improve; win and loss; P13, rough P14–P15 |
+| T6. Live play, losing/slow/screen scripts, soaks, climbing | Coordinator | tests.md, feedback.md | taketurn/script.py, taketurn/first.py, taketurn/person.py, taketurn/screen.py, FUN.md | T4, T5 | Done. First plan 0/20, winning plan 20/20; slow and advice players 3/3 each. | Phase 2 gate passes |
 
-T2, T3 and T4 run at the same time in separate worktrees and ports. T3 uses a fixed rider supply from the T1 interface until T5. T4 owns the shared scripts; A and B keep their own test scripts.
+T3 uses a fixed rider supply from the T1 interface until T5. T4 owns the shared scripts; A and B keep their own test scripts.
 
 Sprint 1.2: write UX.md, connect all screens in gray (experience.md, screen.md, controls.md), and write taketurn/casual.py. Done when E03 and available parts of E05 pass, and all M1 tests are rerun.
 
 Later chapters: M2 art.md, style.md, models.md, threejs.md, animation.md, feedback.md, music.md; name each art task's concept sheet once chosen. M3 world.md, story.md, rewards.md, difficulty.md, sound.md, speed.md. M4 review.md, tests.md.
 
-## Known faults
+No subagents were available in Phase 2, so one agent completed T1–T6 in sequence.
 
-- Rough build ends after 30 seconds or 30 delivered riders. No garage sharing, second home, festival or saves yet.
-- Default orders move the whole fleet; cars cut across buildings; Sorel does not reliably follow the player's routes.
-- Unproven balance: initial numbers need Phase 2 tuning. The review in DESIGN.md lists lazy strategies and added tests.
+## Known faults after Phase 2
+
+- Phase 2 is gray. The final art is not started.
+- The combined 30-second evening and other short shifts can still be won by buying many vehicles; their cash ends lower. Buying everything goes broke in the full evening.
+- A fixed Noodle Hall route at $2 won 8 of 20 combined short evenings. Milestone 3 requires no fixed pattern above 4 of 20.
+- Some short bookmarks are harder than the full evening, especially levels 1, 4 and 5.
+- Features such as the title screen, full saving interface and final presentation remain for later phases.
+
+- The full evening can end with a few thousand dollars for adaptive play. An adaptive company with a large reserve can still cut festival fares and win, though it loses much of its cash.
+- On one TakeTurn run of combined level 98, seed 1, the new player won and the good player lost.
+- The independent review by three fresh subagents was not performed.
 
 ## Next step
 
-Phase 2: read rewards.md and controls.md, then do T1.
+Stop at the Phase 2 gate. Phase 3 has not started.
+
+## Review received during Phase 2
+
+A separate review of the plan found six issues. Pitch A was kept.
+
+1. **Laziest win:** build a permanent network covering homes and the busiest venues, link garages, and cut every fare to $2 at the festival. Added to F09, tests/rules.test.ts and tools/network.mjs. Sorel answers $2 with $1, and festival wages are higher.
+2. **Fixed Sorel fares:** Sorel prices now change visibly by place and time.
+3. **Few decisions after 11:00 and an easy festival reversal:** added late shows and directed most festival departures at 22:00 to Station.
+4. **Drivers differed only by seats:** added favorite venues, four driver habits, individual familiarity and rest.
+5. **P19 only used a bookmark:** P19 now requires the market moment in normal full evenings.
+6. **DESIGN.md contradictions:** unified the Night Market and Club positions, Sorel colors, and street marks.
+
+Details are in DESIGN.md and LOG.md.

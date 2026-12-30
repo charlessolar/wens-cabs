@@ -2,7 +2,7 @@
 
 ## 1. Plain clips of the city
 - Command: `taketurn-host export N --plain --preset x`
-- Viewer sees: Only the game, as venue signs go dark, groups gather, and full orange vans leave silver two-seat Sorel cars behind.
+- Viewer sees: Only the game, as venue signs go dark, groups gather, and full orange vans leave warm-white two-seat Sorel cars with deep-blue bands behind.
 - Game needs: Fixed steps, one seed, reset, and a tape containing every player and script input. Wen's Cabs provides these at 20 steps per second. Export needs ffmpeg and Chrome.
 - Verified: Attempt 5, seed 906751374.
 

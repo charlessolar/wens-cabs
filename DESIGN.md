@@ -1,6 +1,6 @@
 # Wen's Cabs — Design
 
-Status: Phase 1 plan for chosen pitch A. The current build (6d9df3d) is a 30-second rough version. This document describes the full game to build; update it when the build changes. All numbers below are starting values, to be stored only in `src/data/`.
+Status: Phase 2 gray build of chosen pitch A. The full evening is playable in gray; final presentation comes later.
 
 ## The game in brief
 
@@ -10,7 +10,7 @@ I draw routes to lit venues and back to homes, again and again, risking drivers'
 
 Every time a sign changes or a queue grows, choose a route, a fare, a purchase, or a car to park. Each choice uses cash, seats, or driving time. Routes, fares and purchases change which company each rider chooses. When several cars arrive together, resolve them in the fixed order below.
 
-A new player should see Wen's single taxi and one-bay garage grow into a fleet of about 10–15 cars working from several garages, with tangerine route patterns painted into the streets. One camera: a fixed angled orthographic view. Two shapes nobody confuses: Wen's tall, round tangerine taxi with a roof lamp and a human driver, and Sorel's low, flat silver wedge with no driver. The street surface keeps a trace of the player's rides: each completed ride adds tangerine tile marks along the route, which slowly fade over 3 minutes.
+A new player should see Wen's single taxi and one-bay garage grow into a fleet of about 10–15 cars working from several garages, with tangerine route patterns painted into the streets. One camera: a fixed angled orthographic view. Two shapes nobody confuses: Wen's tall, round tangerine taxi with a roof lamp and a human driver, and Sorel's low, flat warm-white wedge with a deep-blue band and no driver. The street surface keeps a trace of the player's rides: each completed ride adds tangerine tile marks along the route. Recent marks glow more brightly for 3 minutes, then settle into faint marks that remain until the ending.
 
 Proof by ordinary play: win the festival by carrying more festival riders than Sorel; lose by failing to pay drivers or by letting Sorel carry as many or more; restart to the exact initial state.
 
@@ -53,7 +53,7 @@ One ceramic city on a street grid, divided into a west side and an east side by 
 
 - **Law:** when a venue's neon is lit, visitors go there; when it goes dark, everyone inside leaves for home, and most leave in groups. Every venue follows this law, including Festival Square. Safe first showing: the Noodle Hall's first closing at 1:30. Useful use: send a van before a crowded venue closes. Side effect: a dark venue attracts nobody, so cars left there earn nothing. The closing is warned about 20 seconds ahead.
 - **People live from:** the market, food, music and night shifts. Riders want to go out and later get home with their friends.
-- **What happened before:** Sorel opened a depot on the east side last month. Its traces: a white service kiosk with a row of empty charging pads at the right edge, silver wheel marks leading to the Apartments, and a stack of boxed human-driver roof lamps outside Wen's starting garage. Wen's first taxi is still running, and the driver waves, showing that Wen has not given up.
+- **What happened before:** Sorel opened a depot on the east side last month. Its traces: a white service kiosk with a row of empty charging pads at the right edge, deep-blue wheel marks leading to the Apartments, and a stack of boxed human-driver roof lamps outside Wen's starting garage. Wen's first taxi is still running, and the driver waves, showing that Wen has not given up.
 - **Without me:** Sorel carries single riders to lit venues; venues open and close; Bao walks between market stalls; visitors who wait too long walk home.
 - **It remembers me by:** permanent garage buildings, tangerine tile traces on streets, and a small tangerine ceramic tile added to the market's central arch for every 20 riders Wen delivers home from the market. These remain in the ending.
 - **The city changes twice:** at 8:00 the canal bridge lowers and the east side opens; at 19:00 Festival Square opens and every venue's signs extend onto ropes across the streets. A third smaller change, Bao's reopening after the festival ending, appears only in the final picture.
@@ -78,14 +78,14 @@ Test bookmarks are the five numbered levels above. They are saved moments from l
 
 ### Riding and buying in detail
 
-**Start:** $120 cash, one 4-seat taxi at the Apartments garage. Sorel starts with three 2-seat cars: two at Apartments and one at a lit venue. Both a taxi and a van are affordable at the start, but buying a van immediately leaves only $30.
+**Start:** $120 cash, one 4-seat taxi at the Apartments garage. Sorel starts with two 2-seat cars at Apartments. Both a taxi and a van are affordable at the start, but buying a van immediately leaves only $30.
 
 | Purchase | Seats | Price | Wages or rent per 20 s | Speed | Available |
 |---|---:|---:|---:|---:|---|
-| Taxi | 4 | $50 | $3 | 3.4 units/s | Start |
-| Van | 6 | $90 | $5 | 2.8 units/s | Start; pointed out by 3:00 |
-| Big van | 8 | $160 | $8 | 2.5 units/s | 15:45 |
-| Garage | houses 4 more cars | $140 | $4 rent | — | 5:00 |
+| Taxi | 4 | $50 | $3 | 8 units/s | Start |
+| Van | 6 | $90 | $5 | 5.6 units/s | Start; pointed out by 3:00 |
+| Big van | 8 | $150 | $8 | 5 units/s | 15:45 |
+| Garage | houses 4 more cars | $130 | $4 rent | — | 5:00 |
 
 - The starting garage houses 4 cars and charges no rent. At most one garage per place, up to 4 garages total (16 cars). A new garage cannot be built at a place that is not yet open.
 - A purchased car appears at the garage nearest the chosen place and joins the selected route if that route touches the chosen place; otherwise it joins the newest route touching that place. If there is none, it waits at the garage as a free car.
@@ -111,13 +111,14 @@ Test bookmarks are the five numbered levels above. They are saved moments from l
 - A group of 3 accepts Wen at $2 or $4. A group of 4 or more accepts $2, $4 or $6. Groups also take the cheaper acceptable offer; if equal, the earlier car.
 - If the only cheaper offer arrives later than 12 seconds, the party ignores it and boards the car that is present.
 - If a cheaper car is due within 12 seconds, the party waits for it and shows that company's small mark above its head. Fare is locked when the party boards and paid when it is delivered.
-- Wen's fare is per rider. Sorel charges $2 per rider throughout.
+- Wen's fare is per rider. Sorel's fare is shown at each place and changes between $2 and $3 every 30 seconds, after a 10-second warning. If Wen charges $2 on an active route touching that place, Sorel answers with $1 there and sends more empty cars toward it. During the festival, Wen drivers on $2 routes miss their usual tips and tire faster.
+- A driver who has delivered twice to a venue is familiar to its riders; those riders accept one fare step more from that driver. Riders who have waited more than about two thirds of their patience also accept up to $6.
 
 **Sorel:**
 - Sorel cars never park and never pay wages. Each empty Sorel car goes to the place with the most riders it can carry, counting cars already heading there.
-- From 3:00, every 30 seconds Sorel looks at the Wen route that completed the most rider deliveries in the previous 60 seconds. It marks that route with dashed silver arrows for 15 seconds, then sends up to two empty Sorel cars to its busier end. Sorel does not abandon riders already aboard.
-- Sorel adds cars on a fixed schedule: 3 two-seaters at the start, 5 at 3:00, 7 at 8:00 and 9 at 11:00. Larger cars are added to these later. Sorel's growth does not depend on the player's money.
-- At 15:30 Sorel announces larger cars. At 15:45, two 6-seat driverless cars arrive, and two more arrive at 19:00, for a final total of 13 Sorel cars. They charge $2 and take whole groups that fit.
+- From 3:00, every 30 seconds Sorel looks at the Wen route that completed the most rider deliveries in the previous 60 seconds. It marks that route with dashed deep-blue and white arrows for 15 seconds, then sends up to two empty Sorel cars to its busier end. Sorel does not abandon riders already aboard.
+- Sorel adds cars on a fixed schedule: 2 two-seaters at the start, 4 at 3:00, 6 at 8:00 and 8 at 11:00. Larger cars are added to these later. Sorel's growth does not depend on the player's money.
+- At 15:30 Sorel announces larger cars. At 15:45, two 6-seat driverless cars arrive, and two more arrive at 19:00, for a final total of 12 Sorel cars. They use the local Sorel fare and take whole groups that fit.
 - The player can turn Sorel's habit to use: let cheap Sorel cars fill a venue, then collect the groups that leave it. A busy low-fare route also draws Sorel toward it, leaving another venue's groups more willing to pay Wen $6.
 
 **Routes and curbs:**
@@ -129,6 +130,12 @@ Test bookmarks are the five numbered levels above. They are saved moments from l
 - If the player changes a route, cars with riders first deliver them at the fare locked on boarding. Empty cars drive to the new route.
 
 **Sharing between garages:** available from 11:00. Linking two garage badges puts them in one pool; linking the same pair again removes that link. Every 10 seconds, a pool finds routes whose waiting and incoming riders exceed the free seats assigned to them by at least 4. It lends an empty, unparked car from another garage in the pool if that car's own route has enough other cars for its waiting riders. The last active car on a route is never lent. The lent car makes one pickup and delivery, then returns to its original route. A selected route has a **Keep my cars** toggle in its small panel, which prevents lending from that route. The toggle previews how many cars it affects. Sharing saves the player from repeatedly moving cars, but linking every garage can send cars across the canal just before the sending side's venue closes.
+
+**Human drivers:** each named driver has a favorite venue and reaches it 10% faster. In the full evening, drivers are local friends (riders at their favorite venue pay one fare step more), quick starters (leave curbs sooner), steady drivers (tire half as fast), or group drivers (drive 15% faster with a group). Selecting a car shows that driver's habit. Drivers become tired and slow down after long work; parking rests them.
+
+**Late shows:** at 12:00, 13:30, 17:00 and 18:00, a seeded venue starts a 75-second late show and draws many visitors, usually a quieter venue. The player decides whether to move cars there, share cars from linked garages, or keep existing routes.
+
+**Festival wages:** from 19:00, each active driver's wage rises by $4 per bill.
 
 **Tick order:** 20 fixed steps per second. (1) Apply inputs in recorded order. (2) Spawn visitors. (3) Change venue lights and release groups. (4) Make Sorel and garage-sharing decisions. (5) Move cars. (6) Unload all arriving cars and pay fares. (7) Board in ascending car-id order. (8) Remove riders whose patience ran out. (9) Pay wages if due. (10) Check for an ending. One seed controls all randomness.
 
@@ -152,7 +159,7 @@ Test bookmarks are the five numbered levels above. They are saved moments from l
 ## Win, loss, restart and replay
 
 - **Festival:** from 19:00 to 23:00, every completed delivery counts as festival riders. Earlier deliveries earn money and build the fleet but do not decide the final count.
-- The festival itself changes halfway. From 19:00 to 20:30 most festival visitors travel into Festival Square. At 20:30 the Night Market closes completely. At 21:30 Festival Square announces its closing for 22:00; from 22:00, most festival riders are groups leaving. The player must turn routes around during the festival rather than leave one arrangement in place.
+- The festival itself changes halfway. From 19:00 to 20:30 most festival visitors travel into Festival Square. At 20:30 the Night Market closes completely. At 21:30 Festival Square announces its closing for 22:00; from 22:00, most festival riders are groups leaving, and most of those groups head to Station rather than Apartments. The player needs to move cars onto Festival Square–Station routes, because the two-way routes used to bring visitors from Apartments no longer serve most of them.
 - A player who runs only a small fleet should miss the earlier income needed to buy a large fleet at 19:00. Test this with the saving-until-festival player in F09.
 - **Last move:** at 22:40 the clock pauses if Wen is still in business. Bao and three market workers wait at the Night Market. Bao says, "Whole crew. Take us home?" The player draws a route with Q from the Night Market to Apartments, optionally holding W to set the fare. The nearest empty car that fits, or the next suitable car to become empty, takes them. The original taxi always fits this group. Bao's group accepts any of the three fares, because Bao asked Wen directly, and pays the chosen fare. After that delivery, resolve all other deliveries and costs already due in that step, then count.
 - **Win:** Wen delivered strictly more festival riders than Sorel and has paid its drivers. The camera pulls back to show every garage and car. Bao switches the market signs back on, and the drivers climb out and wave.
@@ -167,7 +174,7 @@ Test bookmarks are the five numbered levels above. They are saved moments from l
 
 - **Shape:** begin as one driver choosing a venue and fare; in the middle, buy vehicles and share cars among garages; at the end, compete with larger driverless cars for festival riders. The same route-drawing move first carries people to one venue, then has to avoid or redirect Sorel, then carries festival crowds home. The quiet shift at 15:00 is the calm moment.
 - **World:** the canal city described above changes at 8:00 and 19:00. Bao lives and works there without the player. Garages and tangerine tiles show what the player built.
-- **Story:** Bao, the Night Market sign maker, is a tall figure in a wide apron with a round bun, carrying a long hooked pole and a toolbox. Bao walks along the market and lifts the pole to each sign. Occasionally Bao waves the pole at a passing Sorel car that stopped in front of a stall. At stake is Wen's company and its drivers, plus the festival riders who need a way home. Lines: start, Wen's driver: "Where to tonight?" At 3:00, Bao: "Your silver friends bring me customers. Can you take them home?" At 15:30, Bao: "Sorel's got bigger cars." At 22:40, Bao: "Whole crew. Take us home?" Win: "We all made it home." Loss: "Next festival, then." The player's last move draws Bao's route home.
+- **Story:** Bao, the Night Market sign maker, is a tall figure in a wide apron with a round bun, carrying a long hooked pole and a toolbox. Bao walks along the market and lifts the pole to each sign. Occasionally Bao waves the pole at a passing Sorel car that stopped in front of a stall. At stake is Wen's company and its drivers, plus the festival riders who need a way home. Lines: start, Wen's driver: "Where to tonight?" At 3:00, Bao: "Your driverless friends bring me customers. Can you take them home?" At 15:30, Bao: "Sorel's got bigger cars." At 22:40, Bao: "Whole crew. Take us home?" Win: "We all made it home." Loss: "Next festival, then." The player's last move draws Bao's route home.
 - **Rewards:** vans (6 seats), garages (more cars and shared fleets), and big vans (8 seats). Each opens a different decision.
 - **Movement and cast:** Wen's taxi is short and tall with a round roof lamp; Wen's van is twice as long with a curved roof; the big van has three axles and a higher roof. They bounce slightly when starting and stop with a small forward dip. Sorel cars are low wedges with two seats visible through a clear roof; larger Sorel cars are long wedges with six visible seats. Sorel moves smoothly and opens butterfly doors. Single visitors walk alone in quick steps; groups walk shoulder to shoulder with linked arms. Bao is recognizable by the pole.
 - **Music:** one original tune in D major, 104 BPM, eight bars, played by a marimba-like synth and a soft bass: D–F#–A–B, A–F#–E, D–E–F#–A, G–E–D. Title: solo marimba, slower feel. Play: add bass and brushed percussion. Danger: add a repeating low pulse and lower the melody's second phrase. Quiet shift: marimba only. Win ending: resolve on a full D major chord with two taxi honks. Loss ending: the same melody ends unresolved on A.
@@ -193,14 +200,15 @@ Test bookmarks are the five numbered levels above. They are saved moments from l
 Draw the moment 3 seconds after the Night Market closes during the festival, in a wide 1920×1080 view.
 
 - The city sits on a white-edged ceramic tray surrounded by cobalt fog. Deep cobalt tiled streets form a diagonal grid. White glazed buildings with arched windows cast soft shadows down and to the right.
-- The Night Market square occupies the middle-left half. Its five curved awnings are half folded, and all five tangerine bowl-shaped signs are unlit deep-blue tubes. A sixth tangerine sign, on the market's central arch, is also dark.
+- The Night Market square occupies the center of the view, west of the canal. Its five curved awnings are half folded, and all five tangerine bowl-shaped signs are unlit deep-blue tubes. A sixth tangerine sign, on the market's central arch, is also dark.
 - In front of the market, about 18 small lime and white figures stand in four groups, holding hands. Each group has a small white tag showing 4, 5, 6 or 8 and a home arrow.
 - Two full tangerine vans are pulling away from the market curb toward the lower left. Through their open side windows, four and six riders wave. Each van has a small white burst with a double-note horn mark. A tangerine tile route leads back to the Apartments at the lower left.
 - Behind the vans, three low white Sorel two-seaters wait at adjacent curbs, their butterfly doors open, with deep-blue tags reading "$2 · 2 seats". One group stands between them and refuses to board.
 - Wen's garages stand at the Apartments, the Club and the Station. They are wide white buildings with three scalloped tangerine arches and a tangerine taxi-lamp sign on the roof. More tangerine cars drive on other streets.
-- At the Noodle Hall and Club in the upper left, lime signs remain lit, and single visitors walk toward their doors. Bao stands beside the market arch, holding the hooked pole.
+- At the Noodle Hall in the upper left and the Club in the upper center-left, to the right of Noodle Hall, lime signs remain lit, and single visitors walk toward their doors. Bao stands beside the market arch, holding the hooked pole.
 - The canal runs vertically on the right third. Beyond it are the Station at lower right, the Theater at upper right, and Festival Square at center right, with lit ropes of lime and tangerine tubes.
 - Interface: upper right, a white panel reads **$486**, **Next wages $61 in 12 s**, **Festival riders: Wen 86 · Sorel 71**, and **Festival 2:27**. Just below that panel, a small advice strip appears only when there is advice. Bottom right, five white buttons read **Q Draw route**, **W Fare**, **E Buy**, **R Park**, **Space Send free cars**. Route fare tags sit beside routes on the map.
+- Street marks: recent tangerine tile marks are bright and older marks are faint, but both remain visible through the ending.
 - Leave the top-left and bottom-left corners free of text, controls and important action, because exported videos put labels there. Keep the city itself within the central area; in a two-run video, check the wider corner areas measured in setup.md.
 
 ## Settled decisions
@@ -230,3 +238,16 @@ This review was done as a separate critical pass by the planning agent; no fresh
   5. Being unable to read complicated passenger preferences. Every waiting party shows its size, destination and the company it is waiting for; introduce one rule at a time (E05, E08).
 - **Where new things could run out:** the middle, between buying vans and sharing garages, and the four-minute festival. Added venue-to-venue group trips at 8:00 and a reversal of festival travel at 21:30. S01 and F07 check that these change decisions.
 - **Promises that needed tests:** genre depth, story and music, and the two city changes now have E11 and E12. Every phrase of the chosen pitch is mapped in P01–P20.
+
+## Phase 2 review
+
+The following review was applied without changing pitch A.
+
+| Finding | Change |
+|---|---|
+| A permanent network covering homes and busy venues could cut every fare to $2 at the festival. | Added this exact combination to F09 and saved tests. Festival wages are higher, and Sorel answers $2 with a warned $1 and more cars. The fixed network loses; cutting prices after building a rich adaptive company also loses a large share of its cash. |
+| Fixed Sorel prices could reduce fares to a formula by group size. | Sorel now changes displayed prices by place over time and reacts to low fares; familiar drivers change what riders accept. |
+| Decisions could run out after garages link; the festival reversal might need no change. | Added late shows at 12:00, 13:30, 17:00 and 18:00, and sent most groups leaving the festival at 22:00 to Station. |
+| Drivers differed mainly by seat count. | Named drivers have favorite venues, four habits, individual familiarity and fatigue. |
+| P19 used only a prepared bookmark. | P19 now also requires the market moment during normal full-evening play. |
+| DESIGN.md contradicted itself. | Unified Night Market and Club positions, Sorel's warm-white and deep-blue colors, and street marks. Recent street marks settle to faint marks that remain in the ending. |
