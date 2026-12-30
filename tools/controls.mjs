@@ -25,7 +25,7 @@ try{
   ws.onmessage=e=>{
     const m=JSON.parse(e.data);
     if(m.id&&pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id);}
-    if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);
+    if(m.method==='Runtime.exceptionThrown'){const d=m.params.exceptionDetails;errors.push((d.exception?.description||d.text)+' ('+(d.url||'')+':'+(d.lineNumber??'')+')');}
   };
   const call=(method,params={})=>new Promise(res=>{const n=++id;pending.set(n,res);ws.send(JSON.stringify({id:n,method,params}));});
   const ev=async expression=>{
@@ -68,18 +68,37 @@ try{
   await sleep(150);
   let s=await snapshot();
   assert.equal(s.routes.length,1,'Q draws one route');
-  assert.equal(route(s,0,1).fare,4);
-  console.log('Q: route drawn from Apartments to Night Market');
+  const initialFare=route(s,0,1).fare;
+  assert.ok([2,4,6].includes(initialFare));
+  console.log('Q: route drawn from Apartments to Night Market at $'+initialFare);
 
   await key('W');await sleep(100);
   s=await snapshot();
-  assert.equal(route(s,0,1).fare,6,'W cycles fare');
-  console.log('W: fare changed from $4 to $6');
+  assert.equal(route(s,0,1).fare,initialFare,'opening W does not change fare');
+  assert.equal(await ev("!document.getElementById('tray').hidden"),true,'W shows fare choices');
+  await key('W');
+  s=await snapshot();
+  assert.equal(route(s,0,1).fare,initialFare,'previewing another fare does not apply it');
+  await key('Enter');await sleep(100);
+  s=await snapshot();
+  const confirmed=initialFare===2?4:initialFare===4?6:2;
+  assert.equal(route(s,0,1).fare,confirmed,'Enter confirms previewed fare');
+
+  await key('W');await key('3');await sleep(100);
+  s=await snapshot();
+  assert.equal(route(s,0,1).fare,6,'W and 3 choose $6');
+  console.log('W: fare panel opened without changing fare; preview confirmed with Enter');
 
   await key('Escape');
   await down('W');await sleep(80);
   await key('Q');
-  await key('1');await key('3');
+  await key('1');
+  for(let i=0;i<3;i++){
+    const shown=await ev("[...document.querySelectorAll('[data-draft].chosen')].map(e=>Number(e.dataset.draft))[0]");
+    if(shown===6)break;
+    await key('Q');
+  }
+  await key('3');
   await up('W');await sleep(150);
   s=await snapshot();
   assert.equal(route(s,0,2)?.fare,6,'hold W during Q sets the drawn route fare');
@@ -121,14 +140,90 @@ try{
   console.log('Mouse: dragged a route from Apartments to Club');
 
   await open();
+  assert.equal((await ev("document.querySelector('.top').textContent")).includes('Festival starts in'),true,'festival goal is visible before the festival');
+  // The first route uses the same fare as the advice when both describe the same route.
+  const opening=await ev("document.getElementById('advice').textContent");
+  console.log('Opening advice:',opening);
   await key('Q');await key('1');
   await down('W');await sleep(50);
+  const before=await ev("[...document.querySelectorAll('[data-draft].chosen')].map(e=>Number(e.dataset.draft))[0]");
   await key('Q');
   await up('W');
   await key('4');await sleep(150);
   s=await snapshot();
-  assert.equal(route(s,0,3)?.fare,2,'Q pressed again while holding W changes draft fare');
-  console.log('Begin route, hold W, press Q: draft fare changed to $2');
+  const after=before===2?4:before===4?6:2;
+  assert.equal(route(s,0,3)?.fare,after,'Q pressed again while holding W changes draft fare');
+  console.log('Begin route, hold W, press Q: draft fare changed to $'+after);
+
+
+  // Pause for 12 seconds and verify that paused time is not applied on resume.
+  await open();
+  await key('Q');await key('1');await key('4');
+  await sleep(1800);
+  await key('P');
+  const pauseSave=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
+  await sleep(12000);
+  await key('P');
+  await sleep(250);
+  await key('P');
+  const afterPause=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
+  const advanced=afterPause.time-pauseSave.time;
+  assert.ok(advanced>=0&&advanced<1.2,'pause does not accumulate time: '+pauseSave.time+' -> '+afterPause.time);
+  console.log('Pause: 12 seconds paused; game advanced '+advanced.toFixed(2)+'s around resume ('+pauseSave.time+' -> '+afterPause.time+')');
+
+  await open();
+  await key('E');await key('1');await sleep(150);
+  await key('Escape');
+  await key(' ');
+  await key('1');
+  await sleep(150);
+  await key('P');
+  s=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
+  assert.ok(s.dispatchReady>s.time,'Space dispatches to Apartments: '+s.message);
+  assert.ok(fleet(s).some(c=>c.dispatch===0||c.at===0),'dispatched car goes to Apartments');
+  console.log('Space + 1: dispatched free cars to Apartments');
+
+  for(const [level,width,height] of [[3,1600,1000],[4,1280,720]]){
+    await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    await call('Page.navigate',{url:'http://localhost:5176/?bookmark='+level});
+    await sleep(1200);
+    await key('P');
+    s=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
+    assert.equal(s.level,level,'opened later bookmark');
+    await key('Q');
+    const g1=await point('Apartments Garage'),g2=await point('Station Garage');
+    assert.ok(g1&&g2,'garage badges are visible');
+    for(const g of [g1,g2]){
+      await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:g.x,y:g.y});
+      await call('Input.dispatchMouseEvent',{type:'mousePressed',x:g.x,y:g.y,button:'left',clickCount:1});
+      await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:g.x,y:g.y,button:'left',clickCount:1});
+      await sleep(120);
+    }
+    await key('P');await sleep(1200);await key('P');
+    s=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
+    assert.ok(s.links.length>0,'Q and two Garage badges link garages');
+    console.log('Level '+level+': Q and Garage badges linked garages');
+
+    const layout=await ev(`(()=>{
+      const top=document.querySelector('.top').getBoundingClientRect();
+      const bottom=document.querySelector('.bottom').getBoundingClientRect();
+      const ls=[...document.querySelectorAll('.labels > *')].filter(e=>!e.hidden).map(e=>{const r=e.getBoundingClientRect();return {text:e.textContent,place:e.dataset.place,x:r.x,y:r.y,r:r.right,b:r.bottom};});
+      const bad=[];
+      for(let i=0;i<ls.length;i++){
+        const a=ls[i];
+        if(a.x< -1||a.r>innerWidth+1||a.y<top.bottom-1||a.b>bottom.top+1)bad.push('outside: '+a.text);
+        for(let j=i+1;j<ls.length;j++){const b=ls[j];if(a.x<b.r-1&&a.r>b.x+1&&a.y<b.b-1&&a.b>b.y+1)bad.push('overlap: '+a.text+' / '+b.text);}
+      }
+      return {places:ls.filter(l=>l.place!==undefined).length,labels:ls.length,bad};
+    })()`);
+    assert.equal(layout.places,6,'all open places have labels');
+    assert.deepEqual(layout.bad,[]);
+    console.log('Layout '+width+'x'+height+': '+layout.labels+' labels, no overlaps or covered labels');
+    if(process.env.SCREENSHOT){
+      const shot=await call('Page.captureScreenshot',{format:'png'});
+      fs.writeFileSync(process.env.SCREENSHOT.replace(/.png$/,'')+'-level'+level+'.png',Buffer.from(shot.result.data,'base64'));
+    }
+  }
 
   if(process.env.SCREENSHOT){
     const shot=await call('Page.captureScreenshot',{format:'png'});

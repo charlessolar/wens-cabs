@@ -2,6 +2,7 @@ import * as Tone from "tone";
 
 let synth: Tone.Synth | null = null;
 let starting = false;
+let lastSound = -1;
 export async function unlockAudio() {
   if (synth || starting) return;
   starting = true;
@@ -13,5 +14,12 @@ export async function unlockAudio() {
 }
 export function sound(kind: "move" | "honk" | "win") {
   if (!synth) return;
-  synth.triggerAttackRelease(kind === "win" ? "E5" : kind === "honk" ? "A3" : "C5", kind === "honk" ? "8n" : "16n");
+  // Several actions can sound in one frame; the synth needs increasing start times.
+  const at = Math.max(Tone.immediate(), lastSound + 0.025);
+  try {
+    synth.triggerAttackRelease(kind === "win" ? "E5" : kind === "honk" ? "A3" : "C5", kind === "honk" ? "8n" : "16n", at);
+    lastSound = at;
+  } catch {
+    // A sound error must not stop the game loop.
+  }
 }

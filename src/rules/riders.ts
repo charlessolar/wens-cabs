@@ -52,6 +52,15 @@ export function spawn(g: Game, home?: number) {
     else if (g.clock >= TIMES.festivalClose) h = r < 0.25 ? 0 : 4;
     else h = r < 0.5 ? 0 : 4;
   }
+  if (home === undefined && g.quick && (g.level === 3 || g.level === 4) && random(g) < .7) {
+    const venues = g.places.filter((p) => p.open && !p.home && p.lit && p.id !== 6);
+    if (venues.length) {
+      const origin = g.level === 3 || random(g) < .5 ? 4 : 0;
+      const dest = venues[Math.floor(random(g) * venues.length)].id;
+      g.places[origin].queue.push(single(g, origin, dest));
+      return;
+    }
+  }
   g.places[h].queue.push(single(g, h));
 }
 

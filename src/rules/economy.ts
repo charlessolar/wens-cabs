@@ -16,7 +16,8 @@ export function carWage(g: Game, c: Car): number {
     const full = c.kind === "taxi" ? 3 : c.kind === "van" ? 5 : c.kind === "bigvan" ? 8 : 3;
     return full + (g.clock >= TIMES.festival ? 4 : 0);
   }
-  return g.clock >= TIMES.share ? Math.ceil((base + festival) / 2) : base + festival;
+  if (g.clock >= TIMES.share) return Math.ceil((base + festival) / 2);
+  return base + festival;
 }
 export function wageBill(g: Game): number {
   if (g.fleetRule === "dull") return 0;

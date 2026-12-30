@@ -1,5 +1,17 @@
 # Wen's Cabs — Log
 
+## 2026-12-30 — Phase 2 revision after fresh players
+
+**What got better.** Three fresh players all liked the first closings and the first van, but only one would play again. The opening is unchanged. The full evening is now 16 minutes instead of 23. From 5:30, announced groups leave Apartments and Station between venue closings; later, two venues close together. From 11:00, Sorel's six-seat cars announce a group discount at one venue and then recharge, so the player changes where to compete. Pitch A and the gray look remain.
+
+**Other fixes.** Pausing no longer accumulates time. Advice is steadier, names drivers plainly, recommends large enough vehicles, lets parked drivers rest, and explains how to link garages. Fare controls show choices before applying them, and a new route starts at the suggested fare. Space dispatches to any open place. The loss screen names the actual result and the largest loss, and a warning appears before groups walk away. The header shows the festival goal and wage increase from the start. Map labels no longer overlap in the checked bookmarks. Later short bookmarks now ask the player to redraw routes. Two sounds starting together no longer throw an error that can stop the game loop.
+
+**What went wrong.** The first generated TakeTurn scripts used s.get, which TakeTurn does not support. The next runs used the existing TakeTurn connection, which did not expose the new fields; routing and fare rules were disabled in those runs, so they were discarded and rerun after reopening TakeTurn. first.py is now regenerated with script.py and still differs only in its fare rule.
+
+**Results.** npm run check passed 34 tests and the build. On level 3, first.py won 2/20 and script.py won 18/20; person.py and screen.py each won 3/3. Buying four taxis at the start lost 8/8 full evenings offline and lost the TakeTurn runs on levels 3 and 4. Details and remaining faults are in FUN.md.
+
+**Next.** Stay at the Phase 2 gate until three new fresh subagents would play again. Phase 3 has not started.
+
 ## 2026-12-30 — Phase 2, sprint 1.1: find the fun
 
 **What got better.** The rough game now has two mechanics, routes and fleet management. Each was tried in three gray variants; pitch A was kept. A1, riders leaving together when signs go dark, and B1, wages on the clock with cheaper parking, were kept. The other variants remain only as comparison levels. Together the two mechanics changed more endings and separated good and new players more clearly. FUN.md contains the measurements and both genre proofs.

@@ -44,11 +44,13 @@ No subagents were available in Phase 2, so one agent completed T1–T6 in sequen
 
 - The full evening can end with a few thousand dollars for adaptive play. An adaptive company with a large reserve can still cut festival fares and win, though it loses much of its cash.
 - On one TakeTurn run of combined level 98, seed 1, the new player won and the good player lost.
-- The independent review by three fresh subagents was not performed.
+- The first independent review by three fresh subagents failed: one would play again, two would not.
 
 ## Next step
 
-Stop at the Phase 2 gate. Phase 3 has not started.
+After three fresh players reviewed the gray build, one would play again and two would not. Phase 2 was revised as described at the top of DESIGN.md: the evening is 16 minutes, with announced group outings, paired closings, and Sorel discounts followed by recharging. The opening remains the same.
+
+Stop at the Phase 2 gate. A new review by three fresh subagents is still required. Phase 3 has not started.
 
 ## Review received during Phase 2
 
@@ -62,3 +64,9 @@ A separate review of the plan found six issues. Pitch A was kept.
 6. **DESIGN.md contradictions:** unified the Night Market and Club positions, Sorel colors, and street marks.
 
 Details are in DESIGN.md and LOG.md.
+
+## Faults found in the Phase 2 revision
+
+- Following advice lost some short shifts on levels 1, 2, 5 and 98; the full evening and levels 3 and 4 were won on all eight seeds.
+- Four opening taxis still won 2/8 offline runs on level 4. A player that buys everything while also rerouting and changing fares still wins some short shifts.
+- Fun sign 1 failed on levels 90 and 92.

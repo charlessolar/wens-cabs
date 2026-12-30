@@ -40,6 +40,12 @@ def value(s, c, a, b):
     assigned = 0
     if r:
         assigned = sum(1 for o in s.cars if o.id != c.id and not o.parked and (o.loan if o.loan >= 0 else o.route) == r.id)
+    outing = s.outing
+    if outing and ((p.id == outing.home and q.id == outing.dest) or (q.id == outing.home and p.id == outing.dest)):
+        total += 14 if c.capacity >= 6 else 3
+    sweep = s.sweep
+    if sweep and s.clock < sweep.end and sweep.place in (p.id, q.id) and c.capacity <= 6:
+        total *= 0.55
     total /= 1 + assigned * 0.65
     total -= min(distance(c, p), distance(c, q)) * 0.12 + distance(p, q) * 0.08
     return total
@@ -64,6 +70,9 @@ def fare_for(s, a, b):
                 medium += 3
     if s.cash < s.bill * 2 + 10:
         return 6 if large > 0 and large >= (small + medium) * 2 else 4
+    sweep = s.sweep
+    if sweep and sweep.end <= s.clock < sweep.chargeEnd and large + medium >= 5 and large + medium > small:
+        return 6
     if large > 0 and large >= 2 * (small + medium):
         return 6
     places = [s.places[a], s.places[b]]
@@ -79,7 +88,7 @@ def best_route(s, c):
             b = s.places[j]
             if not a.open or not b.open:
                 continue
-            if not a.home and not b.home and s.clock < 480:
+            if not a.home and not b.home and s.clock < 420:
                 continue
             v = value(s, c, i, j)
             if best is None or v > best[2]:
@@ -106,7 +115,7 @@ def routing(s):
                 c = next((c for c in vans if c.id not in serving and not c.riders and c.dispatch < 0), None)
                 if c and home != 1:
                     return do.route(start=home, end=1, fare=4, car=c.id)
-        if 1320 <= s.clock < 1340:
+        if 900 <= s.clock < 920:
             station = sum(q.size for q in s.places[6].parties if q.dest == 4)
             on = [c for c in s.cars if not c.parked and route_of(s, c) and joins(route_of(s, c), 4, 6)]
             if station >= 8 and len(on) < 6:
@@ -166,7 +175,7 @@ def buying(s, reserve_bills=1):
     expected = groups + sum(p.inside * 0.5 for p in venues if p.lit and p.changesIn <= (5 if quick(s) else 20))
     singles = sum(p.singles for p in places)
     reserve = max(4, s.bill * (0.5 if quick(s) else 3) + (5 if quick(s) else 35))
-    if not quick(s) and s.clock >= 945:
+    if not quick(s) and s.clock >= 660:
         big = sum(1 for c in s.cars if c.kind == "bigvan")
         if big < 6 and s.cash >= 150 + s.bill * 2:
             if s.garageSpaces > 0:
@@ -181,7 +190,7 @@ def buying(s, reserve_bills=1):
                 return do.buy(kind="garage", place=place)
         return None
     vans = [c for c in s.cars if c.capacity >= 6 and not c.parked]
-    if s.clock >= 945 and any(q.size > 6 for p in places for q in p.parties) and s.cash >= 150 + reserve:
+    if s.clock >= 660 and any(q.size > 6 for p in places for q in p.parties) and s.cash >= 150 + reserve:
         kind = "bigvan"
     elif s.crowd == "large groups":
         kind = "van"
@@ -213,12 +222,12 @@ def parking(s):
     if tired and len(s.cars) >= 4 and s.remaining > (8 if quick(s) else 60):
         return do.park(car=tired.id)
     p = next((c for c in s.cars if c.parked), None)
-    if p and s.cash > s.bill * 3 + 35 and p.fatigue < 0.5:
+    if p and s.cash > s.bill * 3 + 35 and p.fatigue < 0.3:
         return do.park(car=p.id)
     return None
 
 def sharing(s):
-    if s.over or s.clock < 660 or s.links:
+    if s.over or s.clock < 540 or s.links:
         return None
     gs = [p.id for p in s.places if p.garage]
     if len(gs) >= 2:
@@ -229,7 +238,7 @@ def dispatching(s):
     if s.over or s.dispatchIn > 0:
         return None
     free = [c for c in s.cars if not c.parked and not c.riders]
-    venues = [p for p in s.places if p.open and not p.home]
+    venues = [p for p in s.places if p.open]
     hot = max(venues, key=lambda p: p.groups)
     if len(free) >= 2 and hot.groups >= 10:
         return do.dispatch(place=hot.id)

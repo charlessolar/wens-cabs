@@ -4,19 +4,27 @@ body { background: #777; color: #171717; font-family: Arial, sans-serif; }
 #app { position: relative; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .labels { position: absolute; inset: 0; pointer-events: none; }
-.labels div { position: absolute; transform: translate(-50%, -100%); white-space: pre-line; text-align: center; }
-.place { background: #fffffff2; color: #171717; padding: 4px 7px; border-radius: 5px; font-size: 12px; line-height: 1.2; border: 2px solid #fff; font-weight: 600; }
+.labels div { position: absolute; box-sizing: border-box; white-space: pre-line; text-align: center; }
+.labels { overflow: hidden; }
+.place { background: #fffffff2; color: #171717; padding: 4px 7px; max-width: min(235px, 45vw); overflow-wrap: anywhere; border-radius: 5px; font-size: 12px; line-height: 1.2; border: 2px solid #fff; font-weight: 600; }
 .place.dark { background: #bdbdbd; border-color: #333; }
 .car { font-size: 11px; padding: 1px 4px; color: #fff; background: #222; border-radius: 3px; }
 .car.sorel { background: #eee; color: #222; border: 1px solid #777; }
 .fare, .garage { background: #ddd; color: #111; border: 1px solid #555; padding: 1px 5px; font-size: 11px; }
 .chosen { outline: 3px solid #111 !important; outline-offset: 1px; }
-.top { position: absolute; top: 8px; left: 50%; transform: translateX(-35%); width: min(78%, 1000px); text-align: center; pointer-events: none; background: #f4f4f4ed; border-radius: 6px; padding: 5px 10px; z-index: 1; }
+.top { position: absolute; top: 0; left: 0; box-sizing: border-box; width: 100%; text-align: center; pointer-events: none; background: #f4f4f4; border-bottom: 1px solid #999; padding: 5px 10px; z-index: 1; }
 h1 { margin: 0; font-size: 20px; }
 #stats { font-size: 19px; font-weight: 700; }
 #goal, #economy { font-size: 13px; }
 #advice { font-size: 14px; font-weight: 700; min-height: 18px; }
-.bottom { position: absolute; bottom: 5%; right: 2%; width: min(78%, 1100px); text-align: center; z-index: 1; }
+.bottom { position: absolute; bottom: 0; left: 0; box-sizing: border-box; width: 100%; padding: 4px 8px 6px; text-align: center; z-index: 1; background: #eeeeee; border-top: 1px solid #999; }
+#events { font-size: 13px; }
+#warning { font-size: 14px; font-weight: 700; background: #222; color: #fff; border-radius: 3px; margin-top: 2px; }
+#warning[hidden], #events[hidden] { display: none; }
+.place.urgent { background: #222; color: #fff; border-color: #000; }
+button.advised { border: 2px dashed #111; background: #d9d9d9; }
+#fleet button { padding: 3px 7px; min-height: 24px; }
+#tray span { font-size: 12px; }
 #message { display: inline-block; background: #eeeeeeed; padding: 4px 9px; border-radius: 4px; margin-bottom: 4px; font-size: 13px; }
 #fleet, #tray, .controls { display: flex; justify-content: center; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
 #tray { background: #eeeeeeed; padding: 5px; border-radius: 5px; }
@@ -29,7 +37,7 @@ button.unavailable { background: #ccc; color: #444; }
 @media (max-width: 700px) {
  .place { font-size: 10px; padding: 2px 3px; }
  .car { font-size: 9px; padding: 0 2px; }
- .top { width: 96%; transform: translateX(-50%); }
+ .top { width: 100%; }
  #stats { font-size: 15px; }
- .bottom { width: 96%; right: 2%; }
+ .bottom { width: 100%; }
 }

@@ -13,6 +13,7 @@ export type Place = {
 };
 export type Route = { id: number; from: number; to: number; fare: number; keep: boolean; fareSince?: number };
 export type Car = {
+  parkedAt?: number;
   id: number; owner: "wen" | "sorel"; kind: CarKind; x: number; z: number;
   at: number; target: number; capacity: number; route: number; parked: boolean;
   passengers: Party[]; deliver: number; wait: number;
@@ -31,7 +32,16 @@ export type Action =
   | { type: "link"; from: number; to: number }
   | { type: "keep"; route: number };
 
+export type LossRecord = { kind: "route" | "seats" | "fare" | "late" | "walked"; place: number; dest: number; count: number };
+export type Outing = { home: number; dest: number; at: number };
+export type Sweep = { place: number; start: number; end: number; chargeEnd: number };
+
 export type Game = {
+  outing?: Outing | null;
+  sweep?: Sweep | null;
+  losses?: LossRecord[];
+  lowFareRiders?: number;
+  shownAdvice?: { text: string; action: Action | null; since: number };
   largeGroups: boolean;
   seed: number; rng: number; steps: number; time: number; clock: number;
   level: number; mode: "full" | "routes" | "fleet" | "both";

@@ -2,6 +2,31 @@
 
 Status: Phase 2 gray build of chosen pitch A. The full evening is playable in gray; final presentation comes later.
 
+## Current Phase 2 revision after fresh playtests
+
+The first five minutes, including the first venue closings and the first van carrying groups that Sorel's two-seaters cannot, are kept. The full evening now lasts 16 minutes. Where this section differs from the earlier design below, this section is current.
+
+| Time | What happens |
+|---|---|
+| 0:00–5:30 | First taxi, first closings, first vans; Sorel follows from 3:00 |
+| 5:30 | Friends gather at Apartments or, after the canal opens, a train arrives at Station. These groups travel to a named venue. Announced 15 seconds ahead, every 50 seconds, until Bao appears. Send vans with Space or draw a route. |
+| 7:00 | Canal bridge, Station and Theater open |
+| 9:00 | Garages can share cars. Two venues close together at about 9:30, 10:25 and 12:05; split the fleet or share cars. |
+| 10:30–11:00 | Quiet shift; Sorel announces bigger cars at 10:45 |
+| 11:00 | Six-seat Sorel cars arrive; eight-seat Wen vans become available. Sorel announces a $1 group discount at one venue 15 seconds ahead. It lasts 40 seconds, then those cars recharge for 30 seconds and take no new riders. Move away during the discount or use eight-seat vans, and compete for groups while Sorel recharges. |
+| 13:00–16:00 | Festival. Scoring starts at zero, wages rise by $4 per active driver, and Sorel adds two two-seat and two six-seat cars. Sorel's six-seat cars do not recharge during the festival. Night Market closes at 14:20, Festival Square at 15:00; Bao asks to go home at 15:40. |
+
+Late shows last 45 seconds and start at 7:30, 9:40, 11:18 and 12:20.
+
+- A new route defaults to the fare suitable for its waiting riders, and matches the displayed advice for that route. W opens fare choices without changing anything; W previews, Enter or 1–3 confirms, and Esc cancels. Holding W during Q still sets the draft route's fare.
+- Space sends free cars to any open place, including Apartments and Station.
+- Q followed by two Garage badges links them; the bottom panel also has Share cars buttons.
+- Advice names drivers as "Jun's van", recommends vehicles large enough for waiting groups, stays up for eight seconds unless it becomes invalid or urgent, and lets a parked driver rest for 30 seconds before suggesting a return.
+- A warning appears up to 15 seconds before groups walk away. The loss screen gives the actual result and the category that lost the most riders; during the festival this counts festival losses only.
+- From the start, the header explains the festival goal, shows the countdown and gives the coming wage increase.
+- The map sits between the header and the bottom controls. Queues combine repeated group sizes, and labels are placed without overlap.
+- Short bookmarks 3 and 4 start with most new visitors needing other routes, mostly from Station, so buying cars without redrawing routes is no longer enough.
+
 ## The game in brief
 
 **Wen's Cabs.** You are Wen, a taxi driver who starts with one car. You grow your human-driven taxi company in a neon city by carrying whole groups home, while the cheap driverless cars of Sorel take single riders.
@@ -60,17 +85,17 @@ One ceramic city on a street grid, divided into a west side and an east side by 
 
 ## The whole game, in order
 
-One continuous evening. A new player sees everything in **about 25 minutes (estimate)**: 23 minutes of normal-speed play plus about 2 minutes to read the opening, pause, and watch the ending. The game starts paused on the map; the first route starts the clock.
+One continuous evening. A new player sees everything in **about 18 minutes (estimate)**: 16 minutes of normal-speed play plus about 2 minutes to read the opening, pause, and watch the ending. The game starts paused on the map; the first route starts the clock.
 
 | Part / TakeTurn level | Time | What I know | New or newly combined | Where | What I decide | What it leaves behind |
 |---|---|---|---|---|---|---|
 | 1. First taxi | 0:00–3:00 | One sentence on the title screen | Q draws a route; first closing shows groups forming; W changes fare | Apartments, Night Market, Noodle Hall, Club | Which lit venue to serve, and whether to charge less to win single riders | First earnings, cash reserve, and riders inside venues for later closings |
-| 2. Vans and followers (also level 2) | 3:00–8:00 | Routes, fares, lights | Vans are affordable; E buys; Sorel follows busy routes; R parks; Space dispatches; garages can be bought from 5:00 | West side | Buy a taxi or a van, or keep cash for wages; stay on a route Sorel follows or move | Fleet, garage locations and wage bill carried into the middle and festival |
-| 3. Across the canal | 8:00–11:00 | Serving one home | First city change: Station and Theater open; groups go to two different homes, and some go on to another lit venue | Whole west side and east side | Which home each returning group needs, whether to connect two venues, and where to put a second garage | Two groups of cars on opposite sides of the canal |
-| 4. Shared garages (level 3) | 11:00–15:00 | Routes assigned to cars | Q between two garage badges links garages so they share cars | Whole city | Which garages to link, and which route still needs its own cars | Shared network used during later overlapping closings |
-| 5. Quiet shift | 15:00–15:45 | Everything so far | Calm: Sorel makes no new moves; closings are spaced out; riders still travel | Whole city | Watch the network run; optionally rearrange before the announced next change | Prepared positions for the larger rival cars |
-| 6. Bigger driverless cars (level 4) | 15:45–19:00 | Groups of 3–5 have been mostly mine | Sorel brings 6-seat driverless cars; some groups now have 7–8 people; Wen can buy 8-seat big vans | Whole city | Lower fares to compete, move to venues Sorel has not reached, or buy big vans for the largest groups | Fleet mix and fares for the festival |
-| 7. Festival (level 5) | 19:00–23:00 | All controls | Second city change: Festival Square opens; only festival deliveries decide the result; last route for Bao | Whole city | How to divide cars between bringing festival visitors in and taking groups home; where to send the last car | Final picture of the company |
+| 2. Vans and followers (also level 2) | 3:00–7:00 | Routes, fares, lights | Vans are affordable; E buys; Sorel follows busy routes; R parks; Space dispatches; garages can be bought from 5:00 | West side | Buy a taxi or a van, or keep cash for wages; stay on a route Sorel follows or move | Fleet, garage locations and wage bill carried into the middle and festival |
+| 3. Across the canal | 7:00–9:00 | Serving one home | First city change: Station and Theater open; groups go to two different homes, and some go on to another lit venue | Whole west side and east side | Which home each returning group needs, whether to connect two venues, and where to put a second garage | Two groups of cars on opposite sides of the canal |
+| 4. Shared garages (level 3) | 9:00–10:30 | Routes assigned to cars | Q between two garage badges links garages so they share cars | Whole city | Which garages to link, and which route still needs its own cars | Shared network used during later overlapping closings |
+| 5. Quiet shift | 10:30–11:00 | Everything so far | Calm: Sorel makes no new moves; closings are spaced out; riders still travel | Whole city | Watch the network run; optionally rearrange before the announced next change | Prepared positions for the larger rival cars |
+| 6. Bigger driverless cars (level 4) | 11:00–13:00 | Groups of 3–5 have been mostly mine | Sorel brings 6-seat driverless cars; some groups now have 7–8 people; Wen can buy 8-seat big vans | Whole city | Lower fares to compete, move to venues Sorel has not reached, or buy big vans for the largest groups | Fleet mix and fares for the festival |
+| 7. Festival (level 5) | 13:00–16:00 | All controls | Second city change: Festival Square opens; only festival deliveries decide the result; last route for Bao | Whole city | How to divide cars between bringing festival visitors in and taking groups home; where to send the last car | Final picture of the company |
 
 Before this plan, the rough version had only a 30-second night and ended as soon as 30 riders were delivered. The full game continues until the festival.
 

@@ -58,6 +58,7 @@ def play(b,name,seed,level):
     s=b.call(op="start",seed=seed,level=level)["s"]
     refused=[]
     actions=[]
+    stalled=0
     while not s["over"] and s["time"]<1500:
         used=set()
         state=wrap(s)
@@ -74,6 +75,13 @@ def play(b,name,seed,level):
                 s=d["s"]
                 state=wrap(s)
         s=b.call(op="step",n=5)["s"]
+        # Bao waits until a route is drawn; a player that never draws one has failed.
+        if s.get("bao")==1:
+            stalled+=1
+            if stalled>=40:
+                s=dict(s,over=True,won=False,killedBy="Bao and the market crew were left behind.")
+        else:
+            stalled=0
     return {"won":s["won"],"carried":s["carried"],"rival":s["rivalCarried"],"cash":s["cash"],"score":s["score"],"time":s["time"],"actions":actions,"refused":refused,"why":s["killedBy"]}
 
 

@@ -3,6 +3,7 @@ import type { Action, Car, Game, Party, Place, Route } from "./types";
 import * as R from "./riders";
 import { addCar, closeVenue, createBase, dist, load, people, random } from "./riders";
 import { betterEnd, buy, effectiveRoute, fleetOf, garageCapacity, otherEnd, pay, deliveryPay, routeDemand, serves, shareCars, tripCost, wageBill, wageInterval } from "./economy";
+import { charging, sweeping, updateEvents, recordLoss, whyMissed, largestLoss, clockLabel, eventText } from "./events";
 
 export type { Action, Game, Car, Party, Place, Route } from "./types";
 export { STEP, FARES };
@@ -19,8 +20,8 @@ function setSchedule(g: Game, p: Place, initial = false) {
       if (g.clock < TIMES.festivalClose) p.changesAt = TIMES.festivalClose;
       else if (!p.lit) p.changesAt = Infinity;
     }
-    if (p.id === 1 && p.lit && g.clock < 1230 && p.changesAt > 1230) p.changesAt = 1230;
-    if (p.id === 1 && !p.lit && g.clock < 1230 && p.changesAt > 1210) p.changesAt = 1210;
+    if (p.id === 1 && p.lit && g.clock < TIMES.marketClose && p.changesAt > TIMES.marketClose) p.changesAt = TIMES.marketClose;
+    if (p.id === 1 && !p.lit && g.clock < TIMES.marketClose && p.changesAt > TIMES.marketClose - 20) p.changesAt = TIMES.marketClose - 20;
   } else {
     p.changesAt = g.clock + (p.lit ? 6 + Math.floor(random(g) * 5) : 4 + Math.floor(random(g) * 3));
   }
@@ -114,8 +115,8 @@ export function startGame(seed = 1, level = 1): Game {
       }
     }
     // Later bookmarks have already passed earlier additions.
-    g.milestones.push("180", "300", "480", "660", "930", "945");
-    if (g.clock >= TIMES.festival) g.milestones.push("1140", "1230");
+    g.milestones.push(...[TIMES.follow, 300, TIMES.canal, TIMES.share, TIMES.announceBig, TIMES.big].map(String));
+    if (g.clock >= TIMES.festival) g.milestones.push(...[TIMES.festival, TIMES.marketClose, TIMES.marketClose - 20].map(String));
   } else if (g.clock >= TIMES.follow) {
     g.milestones.push("180");
   }
@@ -125,6 +126,11 @@ export function startGame(seed = 1, level = 1): Game {
   }
   if (g.clock >= TIMES.canal) {
     // Clear any stale initial state is unnecessary: all late places start open.
+  }
+  if (g.level === 3 || g.level === 4) {
+    g.message = g.level === 3 ?
+      "Most new visitors are at Station and want to cross the canal to west-side venues. Redraw routes or share cars." :
+      "Many visitors need new routes, and Sorel's bigger cars are competing for groups. Redraw routes and use the right vans.";
   }
   return g;
 }
@@ -137,6 +143,20 @@ function selectedCars(g: Game, a: { car: number; cars?: number[] }): Car[] {
 }
 
 export function applyAction(g: Game, a: Action): boolean {
+  const saved = g.shownAdvice?.action;
+  const ok = performAction(g, a);
+  if (ok && saved) {
+    const sameCar = "car" in a && "car" in saved && a.car === saved.car;
+    const same =
+      (a.type === saved.type && (a.type === "buy" || a.type === "dispatch" || a.type === "link" || sameCar ||
+        (a.type === "fare" && saved.type === "fare" && (a.route === saved.route || a.route === 0)))) ||
+      (a.type === "park" && (sameCar || ("cars" in a && a.cars?.some((id) => "car" in saved && saved.car === id))));
+    if (same) delete g.shownAdvice;
+  }
+  return ok;
+}
+
+function performAction(g: Game, a: Action): boolean {
   if (g.over) return false;
   const valid = (n: number) => Number.isInteger(n) && n >= 0 && n < g.places.length && g.places[n].open;
   switch (a.type) {
@@ -148,7 +168,7 @@ export function applyAction(g: Game, a: Action): boolean {
       if (!cars.length) return refuse(g, "Choose one of your cars.");
       let r = g.routes.find((r) => serves(r, a.from, a.to));
       if (!r) {
-        r = { id: g.nextId++, from: a.from, to: a.to, fare: a.fare ?? 4, keep: false };
+        r = { id: g.nextId++, from: a.from, to: a.to, fare: a.fare ?? desiredFare(g, a.from, a.to), keep: false, fareSince: g.time };
         g.routes.push(r);
       } else if (a.fare !== undefined) { if (r.fare !== a.fare) r.fareSince = g.time; r.fare = a.fare; }
       for (const c of cars) {
@@ -195,14 +215,14 @@ export function applyAction(g: Game, a: Action): boolean {
       const park = cars.some((c) => !c.parked);
       for (const c of cars) {
         c.parked = park;
-        if (park) { c.dispatch = -1; }
+        if (park) { c.dispatch = -1; c.parkedAt = g.time; }
         else c.wait = 0;
       }
       g.message = park ? "Parking after delivering riders aboard. Drivers rest and cost $1." : "Drivers are back on their routes.";
       return true;
     }
     case "dispatch": {
-      if (!valid(a.place) || g.places[a.place].home) return refuse(g, "Choose an open venue for the free cars.");
+      if (!valid(a.place)) return refuse(g, "Choose an open place for the free cars.");
       if (g.time < g.dispatchReady) return refuse(g, "Free cars can be sent again in " + Math.ceil(g.dispatchReady - g.time) + " s.");
       const cars = fleetOf(g).filter((c) => !c.parked && !c.passengers.length);
       if (!cars.length) return refuse(g, "No free cars to send.");
@@ -229,7 +249,7 @@ export function applyAction(g: Game, a: Action): boolean {
       return true;
     }
     case "link": {
-      if (g.clock < TIMES.share) return refuse(g, "Garages can share cars from 11:00.");
+      if (g.clock < TIMES.share) return refuse(g, "Garages can share cars from " + clockLabel(TIMES.share) + ".");
       if (!valid(a.from) || !valid(a.to) || a.from === a.to || !g.places[a.from].garage || !g.places[a.to].garage)
         return refuse(g, "Draw between two different garages to share cars.");
       const i = g.links.findIndex(([x, y]) => (x === a.from && y === a.to) || (x === a.to && y === a.from));
@@ -303,7 +323,7 @@ function eta(g: Game, c: Car, p: Place): number {
 
 function wenFare(g: Game, c: Car, p: Place, dest: number): number | null {
   if (c.dispatch === p.id) {
-    return g.routes.find((r) => serves(r, p.id, dest))?.fare ?? 4;
+    return g.routes.find((r) => serves(r, p.id, dest))?.fare ?? (p.home ? desiredFare(g, p.id, dest) : 4);
   }
   const r = effectiveRoute(g, c);
   if (!r || !serves(r, p.id, dest)) return null;
@@ -338,9 +358,10 @@ function playerPrefersOther(g: Game, c: Car, p: Place, q: Party, fare: number): 
       if (o.owner === c.owner || o.parked || (o.passengers.length && o.deliver !== w.dest)) continue;
       const t = eta(g, o, p);
       if (t > horizon) continue;
-      const currentFare = w === q ? fare : (c.owner === "sorel" ? p.sorelFare : wenFare(g, c, p, w.dest));
+      const currentFare = w === q ? fare : (c.owner === "sorel" ? sorelFareFor(g, c, p) : wenFare(g, c, p, w.dest));
       if (currentFare === null) continue;
-      const of = o.owner === "sorel" ? p.sorelFare : wenFare(g, o, p, w.dest);
+      if (o.owner === "sorel" && o.kind === "sorelvan" && charging(g)) continue;
+      const of = o.owner === "sorel" ? sorelFareFor(g, o, p) : wenFare(g, o, p, w.dest);
       if (of === null || !accepts(g, o, p, w, of)) continue;
       const used = reserved.get(o.id) ?? 0;
       if (used + w.size > o.capacity - load(o)) continue;
@@ -354,8 +375,14 @@ function playerPrefersOther(g: Game, c: Car, p: Place, q: Party, fare: number): 
   return false;
 }
 
+export function sorelFareFor(g: Game, c: Car, p: Place): number {
+  if (c.kind === "sorelvan" && sweeping(g) && g.sweep!.place === p.id) return 1;
+  return p.sorelFare;
+}
+
 function board(g: Game, c: Car, p: Place) {
   if (c.parked || c.at !== p.id) return;
+  if (c.owner === "sorel" && c.kind === "sorelvan" && charging(g)) return;
   if (c.owner === "wen" && c.dispatch < 0 && !effectiveRoute(g, c)) return;
   // Groups board first; otherwise the longest-waiting party boards first.
   const queue = [...p.queue].sort((a, b) => {
@@ -368,7 +395,7 @@ function board(g: Game, c: Car, p: Place) {
   });
   for (const q of queue) {
     if (q.bao && (c.owner !== "wen" || g.bao !== 2)) continue;
-    const fare = c.owner === "sorel" ? p.sorelFare : wenFare(g, c, p, q.dest);
+    const fare = c.owner === "sorel" ? sorelFareFor(g, c, p) : wenFare(g, c, p, q.dest);
     if (fare === null) continue;
     if (!accepts(g, c, p, q, fare)) {
       if (c.owner === "wen" && q.size <= c.capacity && (c.deliver < 0 || c.deliver === q.dest)) q.reason = "Won't pay $" + fare;
@@ -381,6 +408,7 @@ function board(g: Game, c: Car, p: Place) {
     }
     const index = p.queue.indexOf(q);
     if (index < 0) continue;
+    if (c.owner === "sorel") recordLoss(g, whyMissed(g, p, q), p.id, q.dest, q.size);
     p.queue.splice(index, 1);
     q.fare = fare;
     c.passengers.push(q);
@@ -398,6 +426,7 @@ function arrive(g: Game, c: Car, index: number) {
     if (c.owner === "wen") {
       paid += q.size * q.fare;
       g.carried += q.size;
+      if (q.fare === 2) g.lowFareRiders = (g.lowFareRiders ?? 0) + q.size;
       if (q.size > 2) { g.groupsCarried += q.size; groups += q.size; }
       if (g.clock >= TIMES.festival) g.festival += q.size;
       g.deliveries.push({ time: g.time, route: c.loan >= 0 ? c.loan : c.route, place: index, size: q.size });
@@ -470,6 +499,10 @@ function depart(g: Game, c: Car) {
   if (c.passengers.length) { depart(g, c); return; }
   if (c.dispatch === c.at) c.dispatch = -1;
 
+  if (c.owner === "sorel" && c.kind === "sorelvan" && charging(g)) {
+    c.wait = .5;
+    return;
+  }
   if (c.owner === "sorel") {
     let best = -1, bestScore = -Infinity;
     for (const q of g.places) {
@@ -480,6 +513,7 @@ function depart(g: Game, c: Car) {
       let score = count - incoming * c.capacity * 0.85;
       if (q.home) score += 2.5;
       if (q.id === g.sorelTarget && g.time >= g.followAt) score += 3;
+      if (c.kind === "sorelvan" && g.sweep && g.sweep.place === q.id && g.clock < g.sweep.end) score += 12 + q.inside.length * .3;
       if (!g.quick && q.sorelFare === 1) score += g.clock >= TIMES.festival ? 8 : 3;
       // Sorel also follows crowds inside a venue that is about to close.
       if (!q.home && q.lit && q.changesAt - g.clock < (g.quick ? 3 : 12)) score += c.capacity > 2 ? q.inside.length * 0.6 : 0.5;
@@ -579,7 +613,7 @@ function updateCity(g: Game) {
   }
   if (milestone(g, TIMES.share)) {
     addCar(g, "sorel", "sorel", 0); addCar(g, "sorel", "sorel", 4);
-    g.message = "Draw a route between two garages to share cars.";
+    g.message = "Garages can now share cars. Use Share cars below, or press Q and click two Garage badges.";
   }
   if (milestone(g, TIMES.announceBig)) g.message = "Sorel announces six-seat driverless cars.";
   if (milestone(g, TIMES.big)) {
@@ -590,9 +624,10 @@ function updateCity(g: Game) {
     const f = g.places[6];
     f.open = true; f.lit = true; setSchedule(g, f, true);
     addCar(g, "sorel", "sorelvan", 6); addCar(g, "sorel", "sorelvan", 4);
-    g.message = "The festival has opened. Only festival deliveries now decide the winner.";
+    addCar(g, "sorel", "sorel", 0); addCar(g, "sorel", "sorel", 4);
+    g.message = "Festival scoring has begun. Deliveries from now decide the winner. Sorel's six-seat cars will not recharge during the festival.";
   }
-  if (!g.quick && milestone(g, 1230)) {
+  if (!g.quick && milestone(g, TIMES.marketClose)) {
     const m = g.places[1];
     if (m.lit) closeVenue(g, m);
     else {
@@ -606,30 +641,30 @@ function updateCity(g: Game) {
       g.places[g.featured].attraction = g.featuredOriginal ?? 1;
       g.featured = undefined;
     }
-    for (const t of [720, 810, 1020, 1080]) {
+    for (const t of [450, 580, 678, 740]) {
       if (milestone(g, t)) {
         if (g.featured !== undefined) g.places[g.featured].attraction = g.featuredOriginal ?? 1;
         const candidates = g.places.filter((p) => p.open && !p.home && p.id !== 6);
         // Favor a less popular venue so a fixed network does not cover every crowd.
         candidates.sort((a, b) => a.attraction - b.attraction || a.id - b.id);
         const pick = candidates[Math.floor(random(g) * Math.min(2, candidates.length))];
-        g.featured = pick.id; g.featuredOriginal = pick.attraction; g.featuredUntil = g.clock + 75;
+        g.featured = pick.id; g.featuredOriginal = pick.attraction; g.featuredUntil = g.clock + 45;
         pick.attraction = 4;
         if (!pick.lit) { pick.lit = true; setSchedule(g, pick); }
-        else pick.changesAt = Math.max(pick.changesAt, g.clock + 75);
-        g.message = pick.name + " starts a late show. Many visitors will go there for 75 seconds.";
+        else pick.changesAt = Math.max(pick.changesAt, g.clock + 45);
+        g.message = pick.name + " starts a late show. Many visitors will go there for 45 seconds.";
       }
     }
-    if (milestone(g, 1290)) g.message = "Festival Square closes in 30 seconds. Most groups will need Station.";
+    if (milestone(g, TIMES.festivalClose - 30)) g.message = "Festival Square closes in 30 seconds. Most groups will need Station.";
     if (milestone(g, TIMES.festivalClose)) {
       const f = g.places[6];
       if (f.lit) { closeVenue(g, f); setSchedule(g, f); }
       g.message = "Festival Square is dark. Most groups are heading to Station; send large vans there.";
     }
-    if (milestone(g, 1210)) {
+    if (milestone(g, TIMES.marketClose - 20)) {
       const m = g.places[1];
       if (!m.lit) { m.lit = true; }
-      m.changesAt = 1230;
+      m.changesAt = TIMES.marketClose;
       m.attraction = Math.max(m.attraction, 2.5);
       g.message = "The Night Market closes in 20 seconds. Gather vans before its last festival closing.";
     }
@@ -728,21 +763,25 @@ export function goal(g: Game): number {
 function lossCause(g: Game, bankrupt: boolean): string {
   if (bankrupt) {
     if (!g.routes.length) return "Could not pay drivers: no route was drawn, so no riders paid fares.";
-    const activeRoutes = g.routes.filter((r) => fleetOf(g).some((c) => effectiveRoute(g, c)?.id === r.id));
-    const cheap = activeRoutes.filter((r) => r.fare === 2).length;
-    if (cheap && cheap * 2 >= activeRoutes.length) return "Could not pay drivers: most routes charged $2, Sorel answered with $1, and the low fares did not pay the drivers.";
-    return "Could not pay drivers: $" + g.spent + " went to vehicles and garages and $" + g.wages + " to wages. Keep cash for the next wage bill.";
+    const count = fleetOf(g).length;
+    const cheap = g.lowFareRiders ?? 0;
+    if (cheap >= 10 && cheap * 2 >= g.carried)
+      return "Could not pay drivers: " + cheap + " of your " + g.carried + " riders paid only $2. Sorel answered low fares with $1. You spent $" + g.spent + " on vehicles and garages and $" + g.wages + " on wages.";
+    if (g.spent > g.wages)
+      return "Could not pay drivers: spending $" + g.spent + " on vehicles and garages was your largest expense, compared with $" + g.wages + " in wages. You now run " + count + " cars at $" + wageBill(g) + " per bill. Keep cash for the next wage bill.";
+    return "Could not pay drivers: wages for your fleet cost $" + g.wages + ", more than the $" + g.spent + " spent on purchases. The last bill was $" + wageBill(g) + " for " + count + " cars and their garages. Park or sell cars that carry few riders.";
   }
-  if (!g.routes.length) return "The shift ended without a route. Draw one with Q to start carrying riders.";
-  const active = g.routes.filter((r) => fleetOf(g).some((c) => !c.parked && effectiveRoute(g, c)?.id === r.id));
-  const expensive = active.filter((r) => r.fare === 6).length;
-  if (expensive && expensive * 2 >= active.length)
-    return "Most active routes charged $6. Single riders and groups of three refused that fare, and Wen carried only " + scores(g)[0] + " riders.";
-  if (g.missedGroups >= 6) return g.missedGroups + " riders in groups walked home before your cars arrived. Send vans to venues when their signs go dark.";
   const [a, b] = scores(g);
-  if (a === b) return "Same number of riders. Sorel keeps the contract.";
-  if (b > a) return "Sorel carried " + b + " riders and Wen carried " + a + ". Move cars to venues where groups are waiting.";
-  return "Only " + a + " riders were delivered; " + goal(g) + " were needed. Use bought vehicles where crowds are leaving.";
+  const festival = (!g.quick || g.level === 5) && g.clock >= TIMES.festival;
+  const label = festival ? "festival riders" : "riders";
+  let result: string;
+  if (!g.routes.length) return "The shift ended without a route. Draw one with Q to start carrying riders.";
+  if (a === b) result = "Same number of " + label + ": " + a + " each. Sorel keeps the contract.";
+  else if (b > a) result = "Sorel carried " + b + " " + label + " and Wen carried " + a + ".";
+  else result = "Wen carried " + a + " " + label + " and beat Sorel's " + b + ", but needed " + goal(g) + " to meet the shift target.";
+  const cause = largestLoss(g);
+  if (cause) return result + " " + cause;
+  return result + " Wen earned $" + g.income + " in fares. Connect more of your cars to places where riders are waiting.";
 }
 
 function finish(g: Game) {
@@ -786,16 +825,17 @@ export function stepGame(g: Game) {
   let rate: number;
   if (g.quick) rate = g.clock >= TIMES.share ? 4.2 : 2.4;
   else if (g.clock < 180) rate = 0.5;
-  else if (g.clock < 480) rate = 0.9;
-  else if (g.clock < 660) rate = 1.4;
-  else if (g.clock < 900) rate = 1.8;
-  else if (g.clock < 945) rate = 1;
-  else if (g.clock < 1140) rate = 2.2;
+  else if (g.clock < TIMES.canal) rate = g.clock >= TIMES.outings ? 1.2 : 0.9;
+  else if (g.clock < TIMES.share) rate = 1.4;
+  else if (g.clock < TIMES.quiet) rate = 1.8;
+  else if (g.clock < TIMES.quietEnd) rate = 1;
+  else if (g.clock < TIMES.festival) rate = 2.4;
   else rate = 2.8;
   g.spawnDebt += rate * STEP;
   while (g.spawnDebt >= 1 - 1e-9) { g.spawnDebt -= 1; R.spawn(g); }
 
   updateCity(g);
+  updateEvents(g);
   R.updateGroupVariants(g);
   updateSorel(g);
 
@@ -852,6 +892,7 @@ export function stepGame(g: Game) {
       p.queue = p.queue.filter((q) => {
         if (q.bao || g.time - q.since < limit) return true;
         g.walked += q.size;
+        recordLoss(g, "walked", p.id, q.dest, q.size);
         if (q.size > 2) g.missedGroups += q.size;
         return false;
       });
@@ -885,11 +926,17 @@ export function incoming(g: Game, place: number) {
 
 export function bottleneck(g: Game): string {
   const bill = wageBill(g);
+  if (!g.routes.length && g.mode !== "fleet") return "No route: draw one from Apartments to a lit venue.";
   if (g.cash < bill * 2 && g.mode !== "routes") return "Cash is low: keep the next wages or park unused cars.";
   const fleet = fleetOf(g);
   if (!g.routes.length) return "No route: draw one from Apartments to a lit venue.";
-  const large = g.places.filter((p) => p.open).flatMap((p) => p.queue).filter((q) => q.size > 4 && !fleet.some((c) => !c.parked && c.capacity >= q.size));
-  if (large.length) return "Waiting groups are too large for your active cars.";
+  const large = oversizedGroups(g);
+  if (large.length) {
+    const size = Math.max(...large.map((x) => x.q.size));
+    const needed = size > 6 ? VEHICLES.bigvan : VEHICLES.van;
+    return "A group of " + size + " at " + large.find((x) => x.q.size === size)!.place.name +
+      " needs a " + needed.name.toLowerCase() + " (" + needed.seats + " seats, $" + needed.price + ").";
+  }
   const waiting = g.places.filter((p) => p.open).reduce((n, p) => n + people(p.queue), 0);
   if (fleet.length >= garageCapacity(g) && waiting > fleet.length * 3) return "Garages are full while riders wait.";
   if (waiting > fleet.reduce((n, c) => n + c.capacity, 0)) return "Not enough seats for the riders waiting.";
@@ -897,7 +944,14 @@ export function bottleneck(g: Game): string {
 }
 
 export type AdviceAction = Action;
-export function advice(g: Game): { text: string; action: AdviceAction | null } {
+export function oversizedGroups(g: Game) {
+  const fleet = fleetOf(g);
+  return g.places.filter((p) => p.open).flatMap((p) =>
+    p.queue.filter((q) => !q.bao && q.size > 4 && !fleet.some((c) => !c.parked && c.capacity >= q.size))
+      .map((q) => ({ place: p, q })));
+}
+
+function chooseAdvice(g: Game): { text: string; action: AdviceAction | null } {
   if (g.over) return { text: "", action: null };
   const fleet = fleetOf(g);
   if (g.bao === 1) {
@@ -910,6 +964,44 @@ export function advice(g: Game): { text: string; action: AdviceAction | null } {
     const r = bestRouteFor(g, unrouted);
     if (r) return makeAdvice(g, { type: "route", from: r.from, to: r.to, fare: r.fare, car: unrouted.id });
   }
+  // Rescue groups that are close to giving up, then prepare for announced outings.
+  const urgent = groupWarning(g);
+  if (urgent && g.mode !== "fleet") {
+    const p = g.places[urgent.place];
+    const q = p.queue.filter((q) => !q.bao && q.size > 2).sort((a, b) => a.since - b.since)[0];
+    if (q) {
+      const candidates = fleet.filter((c) => !c.parked && !c.passengers.length && c.dispatch < 0 && c.capacity >= q.size);
+      const responding = fleet.some((c) => !c.parked && c.capacity >= q.size && !c.passengers.length &&
+        (c.at === p.id || c.target === p.id) &&
+        (c.dispatch === p.id || (!!effectiveRoute(g, c) && serves(effectiveRoute(g, c)!, p.id, q.dest))));
+      if (!responding && candidates.length) {
+        candidates.sort((a, b) => dist(a, p) - dist(b, p));
+        const c = candidates[0];
+        if (g.time >= g.dispatchReady && urgent.remaining <= (g.quick ? 3 : 8) &&
+            people(p.queue.filter((w) => w.size > 2)) >= 10) {
+          return makeAdvice(g, { type: "dispatch", place: p.id });
+        }
+        const existing = g.routes.find((r) => serves(r, p.id, q.dest));
+        return makeAdvice(g, { type: "route", from: p.id, to: q.dest, fare: existing?.fare ?? desiredFare(g, p.id, q.dest), car: c.id });
+      }
+    }
+  }
+  if (g.outing && g.mode !== "fleet") {
+    const o = g.outing;
+    const covering = fleet.filter((c) => {
+      const r = effectiveRoute(g, c);
+      return !c.parked && c.capacity >= 6 && !!r && serves(r, o.home, o.dest);
+    }).length;
+    if (covering < 1) {
+      const c = fleet.filter((c) => !c.parked && !c.passengers.length && c.dispatch < 0 && c.loan < 0 && c.capacity >= 6 &&
+        c.route >= 0).sort((a, b) => dist(a, g.places[o.home]) - dist(b, g.places[o.home]))[0];
+      if (c) {
+        const existing = g.routes.find((r) => serves(r, o.home, o.dest));
+        return makeAdvice(g, { type: "route", from: o.home, to: o.dest, fare: existing?.fare ?? 4, car: c.id });
+      }
+    }
+  }
+
   // Prepare for large Night Market closings by gathering vans before the sign goes dark.
   if (!g.quick && g.cars.filter((c) => c.owner === "wen").length >= 5) {
     const m = g.places[1];
@@ -964,10 +1056,9 @@ export function advice(g: Game): { text: string; action: AdviceAction | null } {
     const tired = fleet.slice(1).find((c) => c.fatigue >= 0.95 && !c.passengers.length);
     if (tired) return makeAdvice(g, { type: "park", car: tired.id });
   }
-  const parked = fleet.find((c) => c.parked);
-  if (parked && !g.quick && parked.fatigue < 0.5 && g.cash >= bill * 2) return makeAdvice(g, { type: "park", car: parked.id });
-  if (parked && g.cash > bill * 3 + 35 && parked.fatigue < 0.5) return makeAdvice(g, { type: "park", car: parked.id });
-  if (parked && g.quick && g.endAt - g.time > 4 && g.cash >= bill * 2 + 8 && parked.fatigue < 0.8)
+  const parked = fleet.find((c) => c.parked && g.time - (c.parkedAt ?? -100) >= (g.quick ? 6 : 30));
+  if (parked && !g.quick && parked.fatigue < 0.3 && g.cash >= bill * 3 + 20) return makeAdvice(g, { type: "park", car: parked.id });
+  if (parked && g.quick && g.endAt - g.time > 4 && g.cash >= bill * 2 + 8 && parked.fatigue < 0.5)
     return makeAdvice(g, { type: "park", car: parked.id });
 
   if (!g.quick && g.clock >= TIMES.big && g.endAt - g.time > 30) {
@@ -996,6 +1087,14 @@ export function advice(g: Game): { text: string; action: AdviceAction | null } {
     const singles = places.reduce((n, p) => n + people(p.queue.filter((q) => q.size <= 2)), 0);
     const reserve = Math.max(4, bill * (g.quick ? 0.5 : 3) + (g.quick ? 5 : 35));
     if (top) {
+      const oversized = oversizedGroups(g);
+      if (oversized.length && fleet.length < garageCapacity(g)) {
+        const size = Math.max(...oversized.map((x) => x.q.size));
+        const needed: "van" | "bigvan" = size > 6 && g.clock >= TIMES.big ? "bigvan" : "van";
+        if (g.cash >= VEHICLES[needed].price + reserve) {
+          return makeAdvice(g, { type: "buy", kind: needed, place: oversized[0].place.id });
+        }
+      }
       if (fleet.length >= garageCapacity(g)) {
         if (g.places.filter((p) => p.garage).length < RULES.maxGarages && g.clock >= VEHICLES.garage.opens && groups + singles >= 8 && g.cash >= 130 + 50 + reserve) {
           const place = [top, ...places].find((p) => p.open && !p.garage);
@@ -1004,7 +1103,7 @@ export function advice(g: Game): { text: string; action: AdviceAction | null } {
       } else {
         let kind: "taxi" | "van" | "bigvan";
         if (g.clock >= TIMES.big && places.some((p) => p.queue.some((q) => q.size > 6)) && g.cash >= 150 + reserve) kind = "bigvan";
-        else if (g.largeGroups) kind = "van";
+        else if (g.largeGroups || (fleet.length === 1 && (g.level === 0 || g.level === 1))) kind = "van";
         else if (!g.quick && fleet.filter((c) => c.capacity >= 6).length < fleet.length * 0.45 && groups >= 6) kind = "van";
         else kind = places.reduce((n, p) => n + p.queue.filter((q) => q.size >= 5).length, 0) >= 2 ? "van" : "taxi";
         let possible = true;
@@ -1018,7 +1117,8 @@ export function advice(g: Game): { text: string; action: AdviceAction | null } {
         if (fleet.length >= 3 && groups + singles + expected * 0.3 < capacity * 0.45) possible = false;
         if (possible && g.quick && fleet.some((c) => c.parked && c.fatigue < 0.8)) possible = false;
         const after = g.quick ? Math.max(reserve, bill + VEHICLES[kind].wage + 2) : reserve;
-        if (possible && g.cash >= VEHICLES[kind].price + after)
+        if (oversized.length && VEHICLES[kind].seats < Math.max(...oversized.map((x) => x.q.size))) possible = false;
+          if (possible && g.cash >= VEHICLES[kind].price + after)
           return makeAdvice(g, { type: "buy", kind, place: kind === "taxi" ? 0 : top.id });
       }
     }
@@ -1048,14 +1148,14 @@ export function advice(g: Game): { text: string; action: AdviceAction | null } {
     for (const r of g.routes) {
       const cars = fleet.filter((c) => !c.parked && effectiveRoute(g, c)?.id === r.id);
       if (!cars.length) continue;
-      if (g.time - (r.fareSince ?? -10) < (g.quick ? 4 : 20)) continue;
+      if (g.time - (r.fareSince ?? -10) < (g.quick ? 8 : 30)) continue;
       const desired = desiredFare(g, r.from, r.to);
       if (desired !== r.fare) return makeAdvice(g, { type: "fare", route: r.id, fare: desired });
     }
   }
   if (g.time >= g.dispatchReady) {
     const free = fleet.filter((c) => !c.parked && !c.passengers.length);
-    const hot = g.places.filter((p) => p.open && !p.home).sort((a, b) => people(b.queue.filter((q) => q.size > 2)) - people(a.queue.filter((q) => q.size > 2)))[0];
+    const hot = g.places.filter((p) => p.open).sort((a, b) => people(b.queue.filter((q) => q.size > 2)) - people(a.queue.filter((q) => q.size > 2)))[0];
     if (hot && free.length >= 2 && people(hot.queue.filter((q) => q.size > 2)) >= 10)
       return makeAdvice(g, { type: "dispatch", place: hot.id });
   }
@@ -1084,6 +1184,7 @@ export function desiredFare(g: Game, from: number, to: number): number {
   const active = g.routes.filter((r) => fleetOf(g).some((c) => !c.parked && effectiveRoute(g, c)?.id === r.id)).length;
   const highAllowed = active < 2 || (high + 1) * 2 <= active;
   if (g.cash < bill * 2 + 10) return highAllowed && large > 0 && large >= (small + medium) * 2 ? 6 : 4;
+  if (charging(g) && large + medium >= 5 && large + medium > small) return 6;
   if (highAllowed && large > 0 && large >= 2 * (small + medium)) return 6;
   const rival = Math.min(g.places[from].sorelFare, g.places[to].sorelFare);
   if (small >= 3 && small > large + medium && rival >= 2) return 2;
@@ -1113,6 +1214,12 @@ export function routeValue(g: Game, c: Car, from: number, to: number): number {
       value += p.inside.length * factor * homeShare * (c.capacity >= 6 ? 1.1 : 0.75);
     }
   }
+  if (g.outing && ((from === g.outing.home && to === g.outing.dest) || (to === g.outing.home && from === g.outing.dest))) {
+    value += c.capacity >= 6 ? 14 : 3;
+  }
+  if (g.sweep && g.clock < g.sweep.end && (from === g.sweep.place || to === g.sweep.place)) {
+    if (c.capacity <= 6) value *= .55;
+  }
   if (!g.quick && g.clock >= TIMES.festival && (from === 6 || to === 6)) value *= 1.5;
   const competition = assigned.reduce((n, o) => n + (o.capacity >= 4 ? 1 : 0), 0);
   value = value / (1 + competition * 0.65);
@@ -1133,11 +1240,16 @@ export function bestRouteFor(g: Game, c: Car): { from: number; to: number; fare:
   return best;
 }
 
+export function driverName(c: Car): string {
+  const kind = c.kind === "van" ? "van" : c.kind === "bigvan" ? "big van" : "taxi";
+  return c.driver + "'s " + kind;
+}
+
 export function makeAdvice(g: Game, a: Action): { text: string; action: Action } {
   const name = (i: number) => g.places[i]?.name ?? "?";
   const car = (id: number) => {
     const c = g.cars.find((c) => c.id === id);
-    return c ? c.driver + " (#" + c.id + ")" : "Whole fleet";
+    return c ? driverName(c) : "Whole fleet";
   };
   let text = "";
   switch (a.type) {
@@ -1154,11 +1266,103 @@ export function makeAdvice(g: Game, a: Action): { text: string; action: Action }
       break;
     }
     case "dispatch": text = "Send free cars to " + name(a.place) + "."; break;
-    case "link": text = "Link the garages at " + name(a.from) + " and " + name(a.to) + "."; break;
+    case "link": text = "Link garages: press Q, click " + name(a.from) + " Garage, then " + name(a.to) + " Garage."; break;
     case "keep": text = "Change whether this route lends its cars."; break;
     case "sell": text = "Sell " + car(a.car) + "."; break;
   }
   return { text, action: a };
+}
+
+export function groupWarning(g: Game): { place: number; count: number; remaining: number; dest: number; text: string } | null {
+  if (g.over) return null;
+  const warning = g.quick ? 5 : 15;
+  let best: { place: number; count: number; remaining: number; dest: number; text: string } | null = null;
+  for (const p of g.places) {
+    if (!p.open) continue;
+    const groups = p.queue.filter((q) => !q.bao && q.size > 2 && patience(g) - (g.time - q.since) <= warning);
+    if (!groups.length) continue;
+    groups.sort((a, b) => a.since - b.since);
+    const first = groups[0];
+    const remaining = Math.max(0, Math.ceil(patience(g) - (g.time - first.since) - 1e-8));
+    const count = people(groups);
+    if (!best || remaining < best.remaining) {
+      best = {
+        place: p.id, count, remaining, dest: first.dest,
+        text: "Warning: " + count + " riders in groups at " + p.name + " will walk away in " + remaining +
+          "s. The first group is going to " + g.places[first.dest].name + ".",
+      };
+    }
+  }
+  return best;
+}
+
+function adviceStillValid(g: Game, saved: { text: string; action: Action | null }): boolean {
+  const a = saved.action;
+  if (!a) return true;
+  const fleet = fleetOf(g);
+  const car = "car" in a && a.car !== undefined ? fleet.find((c) => c.id === a.car) : undefined;
+  switch (a.type) {
+    case "route": {
+      if (!car || !g.places[a.from].open || !g.places[a.to].open) return false;
+      if (g.bao === 1) return serves({ id: 0, from: a.from, to: a.to, fare: 4, keep: false }, 1, 0);
+      if (car.parked || car.dispatch >= 0) return false;
+      const current = g.routes.find((r) => r.id === car.route);
+      if (current && serves(current, a.from, a.to) && (a.fare === undefined || current.fare === a.fare)) return false;
+      return true;
+    }
+    case "fare": {
+      const r = g.routes.find((r) => r.id === a.route);
+      return !!r && r.fare !== a.fare && fleet.some((c) => !c.parked && effectiveRoute(g, c)?.id === r.id);
+    }
+    case "buy": {
+      if (!g.places[a.place].open || g.cash < VEHICLES[a.kind].price || g.clock < VEHICLES[a.kind].opens) return false;
+      if (a.kind === "garage") return !g.places[a.place].garage && g.places.filter((p) => p.garage).length < RULES.maxGarages;
+      if (fleet.length >= garageCapacity(g)) return false;
+      const large = oversizedGroups(g);
+      return !large.some((x) => VEHICLES[a.kind].seats < x.q.size);
+    }
+    case "park":
+      return !!car && makeAdvice(g, a).text === saved.text && (!car.parked ||
+        g.time - (car.parkedAt ?? -100) >= (g.quick ? 6 : 30));
+    case "dispatch":
+      return g.time >= g.dispatchReady && fleet.some((c) => !c.parked && !c.passengers.length);
+    case "link":
+      return g.clock >= TIMES.share && g.places[a.from].garage && g.places[a.to].garage &&
+        !g.links.some(([x, y]) => (x === a.from && y === a.to) || (x === a.to && y === a.from));
+    case "sell":
+      return !!car && !car.passengers.length;
+    case "keep":
+      return true;
+  }
+}
+
+export function advice(g: Game): { text: string; action: AdviceAction | null } {
+  if (g.over) return { text: "", action: null };
+  const saved = g.shownAdvice;
+  const age = saved ? g.time - saved.since : Infinity;
+  const first = g.bao === 1 || (!g.routes.length && g.mode !== "fleet");
+  if (first) {
+    if (g.bao !== 1 && saved && age >= 0 && age < (g.quick ? 2 : 8) && adviceStillValid(g, saved))
+      return { text: saved.text, action: saved.action };
+    const fresh = chooseAdvice(g);
+    if (!saved || saved.text !== fresh.text) g.shownAdvice = { ...fresh, since: g.time };
+    return fresh;
+  }
+  const hold = saved?.action ? (g.quick ? 2 : 8) : (g.quick ? .5 : 1);
+  if (saved && age >= 0 && age < hold && adviceStillValid(g, saved)) {
+    // A missed wage bill or an urgent group can interrupt an ordinary suggestion.
+    const emergency = g.cash < 0 && saved.action?.type !== "park";
+    const urgent = groupWarning(g);
+    const urgentBreak = !!urgent && urgent.remaining <= (g.quick ? 2 : 6) && saved.action?.type === "buy";
+    if (!emergency || age < 1) {
+      if (!urgentBreak) return { text: saved.text, action: saved.action };
+    }
+  }
+  // Avoid recomputing an empty or identical suggestion many times within one frame.
+  let fresh = chooseAdvice(g);
+  if (fresh.action?.type === "buy" && !adviceStillValid(g, fresh)) fresh = { text: "", action: null };
+  g.shownAdvice = { ...fresh, since: g.time };
+  return { text: fresh.text, action: fresh.action };
 }
 
 export function publicState(g: Game) {
@@ -1204,6 +1408,8 @@ export function publicState(g: Game) {
     links: g.links.map(([a, b]) => ({ a, b })),
     dispatchIn: Math.max(0, Math.round((g.dispatchReady - g.time) * 10) / 10),
     bao: g.bao, bestMoments: g.bestMoments,
+    outing: g.outing ?? null, sweep: g.sweep ?? null,
+    events: eventText(g), warning: groupWarning(g)?.text ?? "",
     player: { x: g.cars[0]?.x ?? 0, z: g.cars[0]?.z ?? 0 },
     advice: ad.text, message: g.message, over: g.over, won: g.won, killedBy: g.killedBy,
   };

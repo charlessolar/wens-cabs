@@ -177,9 +177,12 @@ def screen_action(s):
         return None
     place = {p.name: p.id for p in s.places}
     names = "|".join(re.escape(n) for n in sorted(place, key=len, reverse=True))
-    m = re.fullmatch(r"Send .+? \(#(\d+)\) between (" + names + r") and (" + names + r")(?: at \$(\d+))?\.", text)
-    if m:
-        return do.route(start=place[m[2]], end=place[m[3]], fare=int(m[4]) if m[4] else 0, car=int(m[1]))
+    car = r"([A-Z][a-z]+)'s (?:taxi|van|big van)"
+    def driver(name):
+        return next((c.id for c in s.cars if c.driver == name), None)
+    m = re.fullmatch(r"Send " + car + r" between (" + names + r") and (" + names + r")(?: at \$(\d+))?\.", text)
+    if m and driver(m[1]) is not None:
+        return do.route(start=place[m[2]], end=place[m[3]], fare=int(m[4]) if m[4] else 0, car=driver(m[1]))
     m = re.fullmatch(r"Set (" + names + r")–(" + names + r") fare to \$(\d+)\.", text)
     if m:
         r = next((r for r in s.routes if r.start == place[m[1]] and r.end == place[m[2]]), None)
@@ -188,18 +191,21 @@ def screen_action(s):
     m = re.fullmatch(r"Buy a (taxi|van|big van|garage) at (" + names + r") for \$(\d+)\.", text)
     if m:
         return do.buy(kind="bigvan" if m[1] == "big van" else m[1], place=place[m[2]])
-    m = re.fullmatch(r"(Park|Resume) .+? \(#(\d+)\)\.", text)
-    if m:
-        return do.park(car=int(m[2]))
+    m = re.fullmatch(r"(Park|Resume) " + car + r"\.", text)
+    if m and driver(m[2]) is not None:
+        c = next(c for c in s.cars if c.id == driver(m[2]))
+        if (m[1] == "Resume") == c.parked:
+            return do.park(car=c.id)
+        return None
     m = re.fullmatch(r"Send free cars to (" + names + r")\.", text)
     if m:
         return do.dispatch(place=place[m[1]])
-    m = re.fullmatch(r"Link the garages at (" + names + r") and (" + names + r")\.", text)
+    m = re.fullmatch(r"Link garages: press Q, click (" + names + r") Garage, then (" + names + r") Garage\.", text)
     if m:
         return do.link(start=place[m[1]], end=place[m[2]])
-    m = re.fullmatch(r"Sell .+? \(#(\d+)\)\.", text)
-    if m:
-        return do.sell(car=int(m[1]))
+    m = re.fullmatch(r"Sell " + car + r"\.", text)
+    if m and driver(m[1]) is not None:
+        return do.sell(car=driver(m[1]))
     return None
 """
 
@@ -211,3 +217,22 @@ return screen_action(s)
 for label, fn, body, every in GOOD:
     screen += r(label, fn, "if s.advice:\n    return None\n" + body, every, True)
 write("screen", screen, prefix=SCREEN)
+
+write("four-taxis", r("Buy four taxis and do nothing else", "four_taxis", """
+if s.over:
+    return
+if not s.routes:
+    return do.route(start=0, end=1, fare=4, car=s.cars[0].id)
+initial = 6 if s.level in (3, 4, 5) else 1
+if len(s.cars) < initial + 4 and s.time < 3 and s.garageSpaces > 0 and s.cash >= 50:
+    return do.buy(kind="taxi", place=0)
+c = next((c for c in s.cars if c.route < 0), None)
+if c:
+    return do.route(start=0, end=1, fare=4, car=c.id)
+""", 0.25))
+
+# The first plan differs from the winning plan only in its fare rule.
+first = (ROOT / "script.py").read_text(encoding="utf8")
+fare_line = "            f = fare_for(s, r.start, r.end)" + chr(10)
+assert first.count(fare_line) == 1
+(ROOT / "first.py").write_text(first.replace(fare_line, "            f = 6" + chr(10)), encoding="utf8", newline=chr(10))

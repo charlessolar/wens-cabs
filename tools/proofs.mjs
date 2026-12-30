@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 const G=await import('../src/rules/game.ts');
 const R=await import('../src/rules/riders.ts');
 const E=await import('../src/rules/economy.ts');
+const {TIMES}=await import('../src/data/city.ts');
 const {saveGame,loadGame}=await import('../src/rules/save.ts');
 
 function scenario(name){
@@ -17,6 +18,8 @@ function scenario(name){
     if(!p.home)p.changesAt=10000;
   }
   g.spawned=0;g.spawnDebt=-10000;g.cash=300;g.startCash=300;
+  // Keep this proof's demand controlled by skipping the announced outings.
+  for(let t=TIMES.outings;t<=450;t+=50)g.milestones.push('outing:'+t);
   G.applyAction(g,{type:'route',from:0,to:1,fare:4,car:1});
   g.routeRule='closing';
   if(name==='groups')g.largeGroups=true;

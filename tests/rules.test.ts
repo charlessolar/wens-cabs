@@ -282,7 +282,7 @@ describe("the evening", () => {
 
   it("brings larger driverless cars only after the announcement", () => {
     const g = isolated();
-    for (const t of [720, 810]) g.milestones.push(String(t));
+    for (const t of [450, 580, 678, 740, 570, 625]) g.milestones.push(String(t), "pair-warning:" + t);
     goTo(g, TIMES.announceBig);
     expect(g.message).toContain("announces");
     expect(g.cars.some(c => c.kind === "sorelvan")).toBe(false);
@@ -295,7 +295,7 @@ describe("the evening", () => {
 
   it("changes crowds for late shows and sends most closing festival groups to Station", () => {
     const g = isolated();
-    goTo(g, 720);
+    goTo(g, 450);
     expect(g.featured).toBeDefined();
     expect(g.places[g.featured!].attraction).toBe(4);
     goTo(g, TIMES.festival);

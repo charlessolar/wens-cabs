@@ -106,3 +106,71 @@ Command: `node tools/network.mjs`. The permanent network reached the festival on
 ## Self-review
 
 No fresh subagents were available. My own assessment is that I would play again because choosing a venue now determines which groups need a van later, and the choice between a taxi, a van and saving depends on the crowd. This is not a review by three fresh players, so that gate item remains unverified.
+
+## Revision after three fresh players
+The fresh players all liked the first closings and the first van. Of the three, one would play again and two would not. They found the middle repetitive and reported problems with pausing, advice, labels, loss explanations, buying without adapting, dispatching, the festival goal and fares. The changes are in the current revision section of DESIGN.md. The results above are from before those players; this section is the remeasurement. The Phase 2 gate remains open.
+
+### Fun signs
+
+Command: python taketurn/fun.py --seeds 8 --full. This run preceded a small change that also holds the opening advice steady.
+
+| Level | Good | New | New plus rules | Lazy | Sign 1 | Sign 2 |
+|---|---|---|---|---|---|---|
+| 90: A1 closing groups | 4/8 (30.6) | 2/8 (23.9) | 4/8 (28.2) | 0/8 (12.1) | fail | pass |
+| 92: A2 groups leave when four meet | 8/8 (36.5) | 3/8 (27.5) | 5/8 (33.8) | 0/8 (14.0) | fail | pass |
+| 93: A3 groups form at curb | 6/8 (35.2) | 1/8 (22.6) | 3/8 (30.5) | 0/8 (12.9) | pass | pass |
+| 91: B1 clock wages | 7/8 (36.0) | 4/8 (30.1) | 5/8 (33.1) | 0/8 (9.4) | pass | pass |
+| 94: B2 pay per trip | 6/8 (38.5) | 4/8 (30.1) | 5/8 (32.0) | 0/8 (9.4) | pass | pass |
+| 95: B3 commission | 6/8 (33.9) | 4/8 (30.1) | 4/8 (30.4) | 0/8 (9.4) | pass | pass |
+| 98: Combined | 7/8 (55.4) | 1/8 (39.5) | 5/8 (52.9) | 0/8 (12.9) | pass | pass |
+| 96: Dull control | 8/8 (26.6) | 8/8 (14.1) | 8/8 (25.4) | 8/8 (14.1) | fail | fail |
+| 97: Hidden-luck control | 4/8 (35.5) | 5/8 (21.8) | 6/8 (25.8) | 4/8 (6.9) | fail | fail |
+
+Levels 90 (A1) and 92 (A2) failed sign 1. On level 90, another choice changed 5 of 20 endings and a tiny pause changed 8; the good player still beat all five fixed players. On level 92, another choice changed 8 endings and a tiny pause changed 6; the original and the other choice were each better twice. The combined level and the other variants passed, and both controls were rejected as intended.
+
+Combined level 98: a middling player won 11/20; the longest stretch without a decision was 9 seconds; 20/20 action sequences were distinct. The best fixed pattern, venue 2 at $2, still won 8/20. In five full evenings, adaptive play won 5/5, buying only early won 0/5, a slower player won 5/5, the Night Market moment occurred 5/5 times, and the permanent network with a festival fare cut won 0/5. The slower player let more people walk home in the last third (110 total) than adaptive play (0).
+
+### Advice and buying
+
+Command: node tools/playtest.mjs 1,2,3,4,5,6,7,8.
+
+| Level | Follow advice | Buy four taxis at the start, then do nothing else | Keep buying taxis and garages without redrawing routes |
+|---|---|---|---|
+| 0 full evening | 8/8 | 0/8 | 0/8 |
+| 2 vans and followers | 3/8 | 0/8 | 0/8 |
+| 3 shared garages | 8/8 | 0/8 | 1/8 |
+| 4 bigger driverless cars | 8/8 | 2/8 | 1/8 |
+| 5 festival | 5/8 | 0/8 | 0/8 |
+| 98 combined | 4/8 | 0/8 | 0/8 |
+
+The permanent network that cuts every fare to $2 at the festival lost all eight full evenings; the permanent network at $4 won one of eight. Following advice also won 3/8 on level 1 in a separate check. Advice therefore still loses some short bookmarks.
+
+Other offline players on seeds 1–4: lazy.py won 0/4 on the full evening, 0/4 on level 3 and 1/4 on level 4. buy-everything.py, which also reroutes and changes fares using the winning plan's other rules, won 0/4 full evenings, 4/4 on level 3 and 2/4 on level 4. On full-evening seeds 1 and 2, script.py won both and always-fare-4 won one. Advice-following and script.py are different winning plans for the full evening; level 3 was also won by always-van and always-fare-4.
+
+### Genre proofs
+
+node tools/proofs.mjs now skips announced outings in the tycoon proof so that its demand stays controlled. With 72 mostly grouped riders, taxi / van / garage / save delivered 13 / 72 / 13 / 13 and ended with $260 / $442 / $173 / $331. With 150 single riders: 147 / 145 / 108 / 108 riders and $796 / $734 / $553 / $711. With no riders, saving ended with $279, more than any purchase. The simulation repeated exactly: 6 visitors were all home by the 10-second sample; with 18 visitors, 4 were home at 10 seconds because they queued and all 18 at 30 seconds. Zero visitors delivered nobody, and reset restored the initial game.
+
+### Browser controls
+
+node tools/controls.mjs passed Q, W, holding W during Q, E, R, Space and mouse dragging. The opening route defaulted to $2, matching the advice. After pausing for 12 seconds, the clock advanced 0.30 seconds around resuming. Space sent free cars to Apartments. Q and two Garage badges linked the garages on levels 3 and 4. At 1600x1000 and 1280x720, all place labels were visible and no labels overlapped or sat under the header or controls.
+
+### TakeTurn
+
+Commands used TAKETURN_PORT=47900. first.py and script.py differ by one line, the fare rule.
+
+- taketurn-host soak taketurn/first.py --level 3 --seeds 20 --sessions 4: won 2/20 (soak 2026-12-30-05).
+- taketurn-host soak taketurn/script.py --level 3 --seeds 20 --sessions 4: won 18/20 (soak 2026-12-30-06). Both losses ended at 72 riders against a target of 75, although Wen beat Sorel. Both soaks produced 20 different result hashes.
+- person.py, level 3, seeds 1–3: won 3/3 (attempts 57–59). screen.py, same seeds: won 3/3 (attempts 60–62). No rule failed.
+- script.py won level 3 and level 4 on seed 1 with all six rules acting (attempts 55–56).
+- four-taxis.py lost 3/3 on level 3 and 3/3 on level 4.
+- script.py won 2/3 on level 4 and 2/3 on level 5, seeds 1–3. These later short bookmarks remain harder.
+- An earlier batch of TakeTurn runs is discarded: the existing connection did not expose the new event fields, so the routing and fare rules stopped. Reopening TakeTurn exposed those fields, and all runs above are from after that.
+
+npm run check: 34 tests passed and the build succeeded.
+
+### Remaining gate items
+
+- Three new fresh subagents have not reviewed this revised build.
+- Following advice wins every tested full evening and the TakeTurn level 3 runs, but loses some runs on several other short bookmarks.
+- Sign 1 failed on mechanic levels 90 and 92 in this remeasurement.

@@ -46,10 +46,13 @@ export function createView(root: HTMLElement) {
   });
   const cars = new Map<number, { group: THREE.Group; body: THREE.Mesh; roof: THREE.Mesh }>();
   const labels: HTMLDivElement[] = [];
+  type Area = { left: number; top: number; right: number; bottom: number };
+  let area: Area = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
   function project(x: number, y: number, z: number) {
     const v = new THREE.Vector3(x, y, z).project(camera);
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
   }
+  const anchors = new Map<HTMLDivElement, { x: number; y: number }>();
   function label(i: number, text: string, x: number, y: number, z: number, cls: string, data?: { place?: number; car?: number; route?: number; garage?: number }) {
     let el = labels[i];
     if (!el) { el = document.createElement("div"); overlay.append(el); labels.push(el); }
@@ -59,21 +62,30 @@ export function createView(root: HTMLElement) {
     if (data) for (const [k, v] of Object.entries(data)) el.dataset[k] = String(v);
     const p = project(x, y, z);
     el.style.left = p.x + "px"; el.style.top = p.y + "px"; el.hidden = false;
+    anchors.set(el, p);
   }
 
   let frameKey = "";
   function frame(east: boolean) {
-    const key = innerWidth + ":" + innerHeight + ":" + east;
+    const top = root.querySelector<HTMLElement>(".top")?.getBoundingClientRect().bottom ?? 0;
+    const bottom = root.querySelector<HTMLElement>(".bottom")?.getBoundingClientRect().top ?? innerHeight;
+    area = { left: 6, top: Math.min(top + 4, innerHeight - 100), right: innerWidth - 6, bottom: Math.max(top + 80, bottom - 4) };
+    const key = [innerWidth, innerHeight, east, Math.round(area.top), Math.round(area.bottom)].join(":");
     if (key === frameKey) return;
     frameKey = key;
-    const aspect = innerWidth / innerHeight;
     const cx = east ? 0 : -6;
     camera.position.set(cx, 32, 21.5);
     camera.lookAt(cx, 0, -1);
-    const width = east ? 17 : 12;
-    const half = Math.max(13, width / aspect);
-    camera.left = -half * aspect; camera.right = half * aspect;
-    camera.top = half; camera.bottom = -half;
+    const width = east ? 16 : 10;
+    const h = Math.max(80, area.bottom - area.top);
+    const w = innerWidth;
+    // Fit the city into the space between the header and the controls.
+    const units = Math.max(21 / h, width * 2 / w);
+    const centerY = (area.top + area.bottom) / 2;
+    camera.left = -w / 2 * units;
+    camera.right = w / 2 * units;
+    camera.top = centerY * units;
+    camera.bottom = -(innerHeight - centerY) * units;
     camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     renderer.setSize(innerWidth, innerHeight);
   }
@@ -112,21 +124,41 @@ export function createView(root: HTMLElement) {
       v.garage.visible = p.garage;
       const singles = p.queue.filter((q) => q.size <= 2).reduce((s, q) => s + q.size, 0);
       const groups = p.queue.filter((q) => q.size > 2);
-      const byDest = [...new Set(groups.map((q) => q.dest))].map((d) =>
-        groups.filter((q) => q.dest === d).map((q) => q.size).join(",") + " → " + g.places[d].name);
+      const byDest = [...new Set(groups.map((q) => q.dest))].map((d) => {
+        const counts = new Map<number, number>();
+        for (const q of groups) if (q.dest === d) counts.set(q.size, (counts.get(q.size) ?? 0) + 1);
+        const entries = [...counts].sort((a, b) => b[0] - a[0]);
+        const shown = entries.slice(0, 3).map(([size, count]) => size + " riders" + (count > 1 ? " ×" + count : ""));
+        const rest = entries.slice(3).reduce((n, [, count]) => n + count, 0);
+        if (rest) shown.push("+" + rest + " more groups");
+        const total = groups.filter((q) => q.dest === d).reduce((n, q) => n + q.size, 0);
+        return total + " → " + g.places[d].name + " (" + (entries.length ? "groups: " : "") + shown.join(", ") + ")";
+      });
       const status = p.home ? "Home" : (p.lit ? "Lit · closes " : "Dark · opens ") +
         (Number.isFinite(p.changesAt) ? Math.ceil(Math.max(0, p.changesAt - g.clock)) + "s" : "closed") + " · " + p.inside.length + " inside";
       let detail = "";
       if (p.home) {
         const dests = [...new Set(p.queue.map((q) => q.dest))];
-        detail = dests.map((d) => p.queue.filter((q) => q.dest === d).reduce((s, q) => s + q.size, 0) + "→" + g.places[d].name).join("  ") || "No riders waiting";
+        detail = dests.map((d) => {
+          const waiting = p.queue.filter((q) => q.dest === d);
+          const total = waiting.reduce((s, q) => s + q.size, 0);
+          const grouped = waiting.filter((q) => q.size > 2).length;
+          return total + " → " + g.places[d].name + (grouped ? " (" + grouped + (grouped === 1 ? " group" : " groups") + ")" : "");
+        }).join(" · ") || "No riders waiting";
       } else detail = byDest.join("\n") + (singles ? (byDest.length ? "\n" : "") + singles + " single/pair" : "");
-      const price = !p.home || p.id === 0 || p.id === 4 ? "Sorel $" + p.sorelFare +
-        (p.priceChangesAt !== Infinity ? " → $" + p.sorelNextFare : "") : "";
+      const sweep = g.sweep && g.sweep.place === p.id && g.clock >= g.sweep.start && g.clock < g.sweep.end;
+      const price = "Sorel $" + p.sorelFare +
+        (p.priceChangesAt !== Infinity ? " → $" + p.sorelNextFare : "") + (sweep ? " · big cars $1" : "");
+      const urgent = g.over ? [] : p.queue.filter((q) => !q.bao && q.size > 2 &&
+        (g.quick ? 16 : 75) - (g.time - q.since) <= (g.quick ? 5 : 15));
+      const leaving = urgent.reduce((n, q) => n + q.size, 0);
+      const leaveIn = urgent.length ? Math.max(0, Math.ceil((g.quick ? 16 : 75) - (g.time - Math.min(...urgent.map((q) => q.since))))) : 0;
+      const warning = urgent.length ? "\n⚠ " + leaving + " leaving on foot in " + leaveIn + "s" : "";
       label(n++, (p.id + 1) + " · " + p.name + "\n" + status + (detail ? "\n" + detail : "") +
-        "\n" + price + " · " + g.cars.filter((c) => c.target === p.id).length + " incoming",
-        p.x, 2.4, p.z - 1.5, "place" + (p.lit ? "" : " dark") + (routeStart === p.id || cursor === p.id ? " chosen" : ""), { place: p.id });
-      if (p.garage) label(n++, "Garage", p.x + 2, 1, p.z - 1.4, "garage", { garage: p.id });
+        "\n" + price + " · " + g.cars.filter((c) => c.target === p.id).length + " incoming" + warning,
+        p.x, 2.4, p.z - 1.5, "place" + (p.lit ? "" : " dark") + (routeStart === p.id || cursor === p.id ? " chosen" : "") +
+        (urgent.length ? " urgent" : ""), { place: p.id });
+      if (p.garage) label(n++, p.name + " Garage", p.x + 2, 1, p.z - 1.4, "garage", { garage: p.id });
     }
     const live = new Set<number>();
     g.cars.forEach((c, i) => {
@@ -155,10 +187,76 @@ export function createView(root: HTMLElement) {
     for (const [id, c] of cars) if (!live.has(id)) { scene.remove(c.group); cars.delete(id); }
     active.forEach((r, k) => {
       const a = g.places[r.from], b = g.places[r.to];
-      label(n++, "$" + r.fare + (r.keep ? " keep" : ""), (a.x + b.x) / 2, .3, a.z + .25 + (k % 3) * .3, "fare", { route: r.id });
+      label(n++, (r.from + 1) + "↔" + (r.to + 1) + " $" + r.fare + (r.keep ? " keep" : ""), (a.x + b.x) / 2, .3, a.z + .25 + (k % 3) * .3, "fare", { route: r.id });
     });
     for (let i = n; i < labels.length; i++) labels[i].hidden = true;
+    arrangeLabels(labels.slice(0, n));
+    renderer.domElement.style.clipPath = "inset(" + Math.max(0, area.top - 4) + "px 0 " +
+      Math.max(0, innerHeight - area.bottom - 4) + "px 0)";
     renderer.render(scene, camera);
+  }
+
+  function arrangeLabels(items: HTMLDivElement[]) {
+    type Rect = { x: number; y: number; w: number; h: number };
+    const placed: Rect[] = [];
+    const priority = (e: HTMLDivElement) => {
+      if (e.dataset.place !== undefined) return 0;
+      if (e.dataset.garage !== undefined) return 1;
+      if (e.dataset.route !== undefined) return 2;
+      if (e.classList.contains("chosen")) return 3;
+      if (e.classList.contains("wen")) return 4;
+      return 5;
+    };
+    const measured = items.map((e) => ({ e, w: e.offsetWidth, h: e.offsetHeight, p: anchors.get(e)!, priority: priority(e) }));
+    measured.sort((a, b) => a.priority - b.priority);
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
+    for (const item of measured) {
+      const { e, w, h, p } = item;
+      const x0 = p.x - w / 2, y0 = e.dataset.place !== undefined ? p.y - h : p.y + 3;
+      let chosen: Rect | null = null;
+      const candidates: [number, number][] = [[0, 0]];
+      const maxRing = item.priority === 0 ? 14 : item.priority <= 3 ? 8 : 5;
+      for (let ring = 1; ring <= maxRing; ring++) {
+        const dx = (w + 5) * .5, dy = h + 5;
+        for (let j = -ring; j <= ring; j++) {
+          candidates.push([j * dx, -ring * dy], [j * dx, ring * dy]);
+        }
+        for (let j = -ring + 1; j < ring; j++) {
+          candidates.push([-ring * dx, j * dy], [ring * dx, j * dy]);
+        }
+      }
+      let fallback: Rect | null = null;
+      for (let k = 0; k < candidates.length; k++) {
+        const [dx, dy] = candidates[k];
+        const rect = {
+          x: clamp(x0 + dx, area.left, area.right - w),
+          y: clamp(y0 + dy, area.top, area.bottom - h), w, h,
+        };
+        fallback ??= rect;
+        if (!placed.some((o) => rect.x < o.x + o.w + 3 && rect.x + rect.w + 3 > o.x &&
+            rect.y < o.y + o.h + 3 && rect.y + rect.h + 3 > o.y)) {
+          chosen = rect; break;
+        }
+      }
+      if (!chosen && item.priority === 0) {
+        // Search the whole map if the nearest space around a place is occupied.
+        let distance = Infinity;
+        for (let y = area.top; y + h <= area.bottom; y += 12) {
+          for (let x = area.left; x + w <= area.right; x += 12) {
+            const d = Math.hypot(x - x0, y - y0);
+            if (d >= distance) continue;
+            if (!placed.some((o) => x < o.x + o.w + 3 && x + w + 3 > o.x && y < o.y + o.h + 3 && y + h + 3 > o.y)) {
+              chosen = { x, y, w, h }; distance = d;
+            }
+          }
+        }
+      }
+      if (!chosen && item.priority >= 1) { e.hidden = true; continue; }
+      const rect = chosen ?? fallback!;
+      placed.push(rect);
+      e.style.left = rect.x + "px";
+      e.style.top = rect.y + "px";
+    }
   }
 
   function labelAt(x: number, y: number): HTMLElement | null {
