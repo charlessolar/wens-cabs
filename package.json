@@ -1,0 +1,24 @@
+{
+  "name": "wens-cabs",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "check": "tsc --noEmit && vitest run --coverage && vite build"
+  },
+  "dependencies": {
+    "three": "0.188.0",
+    "tone": "15.1.22"
+  },
+  "devDependencies": {
+    "@types/three": "0.188.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

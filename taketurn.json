@@ -1,0 +1,8 @@
+{
+  "name": "Wen's Cabs",
+  "url": "http://localhost:5173",
+  "start": "npm run dev",
+  "script": "taketurn/script.py",
+  "acts": "driver",
+  "rate": 20
+}
