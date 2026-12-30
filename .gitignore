@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.taketurn/
+KICKOFF.md
+SESSION.md
+REPORT.md
+report.json
+.env
+.env.*
+coverage/
+*.log
+__pycache__/
