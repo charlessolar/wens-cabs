@@ -1,5 +1,19 @@
 # FUN — Wen's Cabs
 
+## Presentation and offline release
+
+The rules were not changed after commit 7813b68. The measurements below still describe those rules.
+
+npm run check passed: 39 tests, 90.04% rule-line coverage, and a successful build. The standalone play.html was opened from disk in Chrome with the network disabled. tools/controls.mjs passed, including Q, W, E, R, Space, mouse routing, garage links, moving a whole route, saving, continuing and reaching an ending. It recorded no browser exceptions and no external requests, and found no overlapping labels in the level 3 (1600×1000) and level 4 (1280×720) checks. Two earlier browser runs using software rendering failed while waiting for controls to appear; the successful run used the NVIDIA GPU.
+
+On the NVIDIA GPU, the festival view ran at about 60 frames per second. With software rendering it ran at only about 3–6 frames per second at 1600×1000.
+
+The docs folder was served locally. A festival practice shift played normally to a loss, and Enter restarted it. A prepared full-evening save near the end displayed the winning screen and restarted. Music and reduced-motion settings persisted after reloading.
+
+Live TakeTurn soak 2026-12-30-08, level 5, script.py, seeds 1–8: **3 wins, 5 losses, no crashes**. Two losses were inability to pay drivers and three were festival score losses. script.py does not use the improved short-festival advice.
+
+No person has listened to the new music and effects.
+
 ## Latest: fleet orders, later investments and festival clarity
 
 The previous review by three fresh players ended with two who would not play again and one who would. Those reviews were of the preceding build. **The Phase 2 fun gate has not been passed by fresh players:** no new set of three fresh players has reviewed this build. Charles then asked to continue toward the whole game.

@@ -3,7 +3,7 @@ import { startGame, stepGame, applyAction, publicState, desiredFare, scores, STE
 import { LEVELS, RULES, TIMES, VEHICLES, driverProfile, type BuyKind } from "./data/city";
 import { carWage, fleetOf } from "./rules/economy";
 import { createView } from "./draw/view";
-import { sound, unlockAudio } from "./sound/audio";
+import { sound, unlockAudio, toggleAudio, syncButtons, setMood } from "./sound/audio";
 import { recordTape, holdKeys } from "./taketurn-helpers.js";
 import { saveGame, loadGame } from "./rules/save";
 import * as Fleet from "./rules/fleet";
@@ -102,25 +102,27 @@ if (!automated) {
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
 root.innerHTML = `
-  <div class="top"><h1>Wen's Cabs</h1><div id="stats"></div><div id="goal"></div><div id="economy"></div><div id="events"></div><div id="warning" hidden></div><div id="advice"></div></div>
-  <div id="ending" hidden><h2></h2><p id="endtext"></p><p id="records"></p><button id="again">Retry this night (Enter)</button><button id="newnight">New night (Shift+Enter)</button><button id="end-title">Title screen</button></div>
+  <div class="top"><h1>Wen's Cabs</h1><div id="stats"></div><div id="goal"></div><div id="economy"></div><div id="events"></div><div id="warning" hidden></div><div id="tutorial" hidden></div><div id="advice"></div></div>
+  <div id="celebration" hidden>Night Market is dark — Wen's full vans are leaving together!</div>
+  <div id="ending" hidden><h2></h2><p id="endtext"></p><p id="end-summary"></p><p id="records"></p><button id="again">Retry this night (Enter)</button><button id="newnight">New night (Shift+Enter)</button><button id="copy-result">Copy result</button><button id="end-title">Title screen</button></div>
   <div id="title-screen" hidden><div class="title-card">
     <h2>Wen's Cabs</h2>
     <p>You have one taxi. Sorel's cheap driverless cars carry single riders across the neon city. When the signs go dark, visitors who arrived separately leave together. Buy vans to carry those groups home.</p>
     <p>From 13:00, the festival score starts at 0–0. Carry more festival riders than Sorel, pay your drivers, and take Bao's crew home to win.</p>
     <div class="title-buttons"><button id="play">Start the evening (Enter)</button><button id="continue">Continue saved evening</button></div>
-    <div class="title-buttons"><button id="practice-market">Practice: vans</button><button id="practice-share">Practice: shared garages</button><button id="practice-festival">Practice: festival</button></div>
+    <div class="title-buttons"><button id="practice-market">Practice: vans</button><button id="practice-share">Practice: shared garages</button><button id="practice-big">Practice: bigger Sorel cars</button><button id="practice-festival">Practice: festival</button></div>
     <p><b>C</b> select route or garage · <b>Q</b> draw route · <b>W</b> set fare · <b>E</b> buy and invest · <b>R</b> park or resume · <b>Space</b> send free cars · <b>P</b> pause · <b>F</b> speed</p>
+    <div class="settings"><button data-audio="music">Music: on</button><button data-audio="effects">Sound: on</button><button data-motion>Reduce motion</button></div>
+    <p id="title-record"></p>
   </div></div>
-  <div id="pause-panel" hidden><button id="resume-game">Resume (P)</button><button id="save-title">Save and return to title</button></div>
+  <div id="pause-panel" hidden><strong>Paused</strong><button id="resume-game">Resume (P)</button><button data-audio="music">Music: on</button><button data-audio="effects">Sound: on</button><button data-motion>Reduce motion</button><button id="save-title">Save and return to title</button></div>
   <div class="bottom">
     <div id="message"></div>
     <div id="fleet"></div>
     <div id="tray" hidden></div>
     <div class="controls">${CONTROLS.filter((c) => ["route","fare","buy","park","dispatch"].includes(c.id)).map((c) =>
-      '<button data-control="' + c.id + '"><b>' + c.label + '</b> · ' + c.name + '</button>').join("")}</div>
+      '<button data-control="' + c.id + '"><b>' + c.label + '</b> · ' + c.name + '</button>').join("")}<button id="speed-menu" type="button" data-control="speed"><b>F</b> · Speed</button><button id="pause-menu" type="button">Pause (P)</button></div>
     <div id="selection"></div>
-    <button id="pause-menu" type="button">Pause (P)</button>
   </div>`;
 const view = createView(root);
 const el = (id: string) => document.getElementById(id)!;
@@ -141,7 +143,7 @@ function submit(action: Action) {
   tape.act(type, args);
   if (waitingForStart) resetTime();
   waitingForStart = false;
-  sound("move");
+  sound(action.type === "buy" || action.type === "upgrade" || action.type === "invest" ? "buy" : "move");
   return { ok: true, message: copy.message };
 }
 
@@ -755,7 +757,14 @@ if (import.meta.env.DEV) {
 }
 
 type RecordEntry = { score: number; carried: number; half: number; seed: number };
-let best: RecordEntry | null = null;
+let best: RecordEntry | null = loadBest();
+function loadBest(): RecordEntry | null {
+  if (automated) return null;
+  try {
+    const b = JSON.parse(localStorage.getItem("wens-cabs-best") ?? "null");
+    return b && typeof b.carried === "number" ? b as RecordEntry : null;
+  } catch { return null; }
+}
 let halfCarried = 0;
 let recorded = false;
 
@@ -771,7 +780,10 @@ function recordEnd() {
   }
   if (game.won && game.missedGroups) notes.push(game.missedGroups + " riders in groups walked home during the evening.");
   el("records").textContent = notes.join(" ");
-  if (!best || current.carried > best.carried) best = current;
+  if (!best || current.carried > best.carried) {
+    best = current;
+    if (!automated) try { localStorage.setItem("wens-cabs-best", JSON.stringify(best)); } catch { /* Optional storage. */ }
+  }
 }
 
 function resetTime() {
@@ -788,6 +800,7 @@ function clockText(t: number) {
   return Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 }
 
+let lastStats = 0;
 function frame(now: number) {
   if (!automated && (waitingForStart || paused)) {
     accumulator = 0;
@@ -1019,7 +1032,7 @@ function frame(now: number) {
     profile.title + " · favorite venue " + game.places[profile.favorite].name + " (driver habits apply in the full evening)" :
     profile.title + ": " + profile.description) +
     (only.homeFamiliar.length ? " Knows " + only.homeFamiliar.map((i) => game.places[i].name).join(", ") + "." : "") +
-    (only.fatigue >= .8 ? " Tired: park this driver to rest." : "") + " · " : "";
+    (only.fatigue >= .8 ? " Tired: park this driver to rest." : "") : "";
   const planned = fleet.find((c) => selected.includes(c.id) && c.prepared)?.prepared;
   const plannedText = planned ? "Next move: " + game.places[planned.from].name + "–" + game.places[planned.to].name +
     (planned.when === "festival" ? " at festival start · " : " after closing · ") : "";
@@ -1042,11 +1055,106 @@ function frame(now: number) {
     recordEnd();
   }
   if (game.lastHonk !== previousHonk) { sound("honk"); previousHonk = game.lastHonk; }
-  if (game.over && !previousOver && game.won) sound("win");
+  if (game.over && !previousOver) sound(game.won ? "win" : "lose");
   previousOver = s.over;
+  updatePresentation();
   view.render(game, selected, routeStart >= 0 ? routeStart : garageStart, cursor);
+  if (performance.now() - lastStats > 1000) {
+    const stats = view.stats();
+    view.canvas.dataset.drawCalls = String(stats.calls);
+    view.canvas.dataset.triangles = String(stats.triangles);
+    lastStats = performance.now();
+  }
   requestAnimationFrame(frame);
 }
+
+let presentationGame: Game | null = null;
+let lastPresentationTime = -1;
+let lastBestMoments = 0;
+let celebrateUntil = 0;
+let previousLights: boolean[] = [];
+function updatePresentation() {
+  const reset = presentationGame !== game || game.time < lastPresentationTime;
+  const lights = game.places.map((p) => p.open && p.lit);
+  if (!reset && !titleOpen) {
+    if (lights.some((lit, i) => !lit && previousLights[i] && game.places[i].open)) sound("close");
+    if (lights[4] && !previousLights[4]) sound("open");
+    if (game.bestMoments > lastBestMoments) {
+      celebrateUntil = performance.now() + 3200;
+      sound("celebrate");
+    }
+  }
+  if (reset) celebrateUntil = 0;
+  presentationGame = game; lastPresentationTime = game.time;
+  previousLights = lights; lastBestMoments = game.bestMoments;
+  const banner = el("celebration");
+  banner.hidden = titleOpen || game.over || performance.now() >= celebrateUntil;
+  if (!banner.hidden) banner.style.top = (root.querySelector(".top")!.getBoundingClientRect().bottom + 8) + "px";
+
+  let hint = "";
+  if (!game.over && !game.quick) {
+    const fleet = fleetOf(game);
+    if (!game.routes.length) hint = "First step: press Q, then 1 for Apartments and 2 for Night Market — or drag between them.";
+    else if (game.clock < 90) {
+      if (fleet.length < 2 && game.carried > 0) hint = "Your taxi earns every fare. Press E, then 2, to buy a van for groups. Orange cars are yours; Sorel's white cars are driverless.";
+      else hint = "Watch the venue signs. When a sign goes dark, its visitors leave together. Vans carry whole groups.";
+    } else if (fleet.length >= 3 && game.clock < 220) {
+      hint = "Press C or select a route below to move all its cars together. New routes: Q. Fares: W.";
+    }
+  }
+  root.classList.toggle("title-open", titleOpen);
+  if (game.over && !titleOpen) {
+    el("ending").classList.toggle("win", game.won);
+    el("ending").classList.toggle("loss", !game.won);
+    const drivers = fleetOf(game);
+    const top = [...drivers].sort((a, b) => b.earned - a.earned)[0];
+    setText("end-summary", game.carried + " riders delivered · " + game.groupsCarried + " in groups · " +
+      game.walked + " walked home · " + "$" + game.income + " earned in fares · $" + game.cash + " left" +
+      (top && top.earned > 0 ? " · Top earner: " + top.driver + " ($" + top.earned + ")" : ""));
+  }
+  setText("tutorial", hint);
+  el("tutorial").hidden = !hint;
+  setMood(titleOpen ? "title" : game.clock >= TIMES.festival ? "festival" : "city", (paused && !titleOpen) || game.over);
+}
+
+let reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+try {
+  const saved = localStorage.getItem("wens-cabs-motion");
+  if (saved !== null) reducedMotion = saved === "1";
+} catch { /* Optional storage. */ }
+function syncMotion() {
+  view.setReducedMotion(reducedMotion);
+  document.querySelectorAll<HTMLElement>("[data-motion]").forEach((b) => {
+    b.textContent = "Reduced motion: " + (reducedMotion ? "on" : "off");
+    b.setAttribute("aria-pressed", String(reducedMotion));
+  });
+}
+document.querySelectorAll<HTMLElement>("[data-audio]").forEach((b) => b.addEventListener("click", async () => {
+  await unlockAudio();
+  toggleAudio(b.dataset.audio as "music" | "effects");
+}));
+document.querySelectorAll<HTMLElement>("[data-motion]").forEach((b) => b.addEventListener("click", () => {
+  reducedMotion = !reducedMotion;
+  try { localStorage.setItem("wens-cabs-motion", reducedMotion ? "1" : "0"); } catch { /* Optional storage. */ }
+  syncMotion();
+}));
+syncButtons(); syncMotion();
+el("copy-result").addEventListener("click", async () => {
+  const [mine, theirs] = scores(game);
+  const text = "Wen's Cabs: " + (game.won ? "I won" : "I lost") + " — Wen " + mine + ", Sorel " + theirs +
+    ". I carried " + game.carried + " riders with " + fleetOf(game).length + " cars. Night " + game.seed + ". Can you beat Sorel?";
+  try {
+    await navigator.clipboard.writeText(text);
+    tell("Result copied.");
+    el("copy-result").textContent = "Copied!";
+  } catch {
+    const input = document.createElement("textarea");
+    input.value = text; el("ending").append(input); input.select();
+    let copied = false;
+    try { copied = document.execCommand("copy"); } catch { /* Show the text if copying is unavailable. */ }
+    if (copied) { input.remove(); el("copy-result").textContent = "Copied!"; }
+  }
+});
 
 function savedEvening(): { text: string; game: Game } | null {
   try {
@@ -1069,6 +1177,9 @@ function showTitle() {
   cont.hidden = !saved;
   if (saved) cont.textContent = "Continue saved evening (" + LEVELS[saved.game.level].name + ", " + clockText(saved.game.clock) + ")";
   el("title-screen").hidden = false;
+  setText("title-record", best ? "Your best: " + best.carried + " riders delivered in one shift." : "");
+  el("copy-result").textContent = "Copy result";
+  document.querySelector("#ending textarea")?.remove();
   el("ending").hidden = true;
   el("pause-panel").hidden = true;
   el("pause-menu").hidden = true;
@@ -1085,6 +1196,7 @@ function startFromTitle(level: number) {
 el("play").addEventListener("click", () => startFromTitle(0));
 el("practice-market").addEventListener("click", () => startFromTitle(2));
 el("practice-share").addEventListener("click", () => startFromTitle(3));
+el("practice-big").addEventListener("click", () => startFromTitle(4));
 el("practice-festival").addEventListener("click", () => startFromTitle(5));
 el("continue").addEventListener("click", () => {
   const saved = savedEvening();

@@ -5,7 +5,9 @@
 - src/rules/types.ts, riders.ts, economy.ts, events.ts, game.ts: deterministic rules, 20 steps per second.
 - src/rules/save.ts: saved state.
 - src/main.ts: input, loop, input tape and TakeTurn connection.
-- src/draw/view.ts and src/screens/: gray drawing and interface.
+- src/draw/view.ts, src/draw/city-view.ts and src/screens/: 3D ceramic city and interface.
+- src/sound/audio.ts: synthesized music, effects and saved audio settings.
+- tools/package.mjs: builds the single-file play.html and docs/index.html.
 - taketurn/players.py and taketurn/make_players.py: shared player logic; run python taketurn/make_players.py to regenerate standalone TakeTurn scripts.
 - taketurn/first.py: the first plan; regeneration keeps its fixed $6 fare rule and copies everything else from script.py.
 - taketurn/fun.py: reads .taketurn and runs simulated players.

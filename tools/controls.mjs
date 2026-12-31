@@ -4,12 +4,17 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
+// WENS_PLAY=1 checks the standalone play.html opened directly from disk.
+const offline=!!process.env.WENS_PLAY;
+const baseUrl=offline ? (process.env.WENS_PLAY==='1' ? pathToFileURL(path.resolve('play.html')).href : process.env.WENS_PLAY) : 'http://localhost:5176/';
 const chrome=process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile=fs.mkdtempSync(path.join(os.tmpdir(),'wens-controls-'));
 const port=9337;
-const browser=spawn(chrome,['--headless=new','--no-first-run','--use-angle=swiftshader','--enable-unsafe-swiftshader',
+const rendererArgs=process.env.WENS_GPU ? [] : ['--use-angle=swiftshader','--enable-unsafe-swiftshader'];
+const browser=spawn(chrome,['--headless=new','--no-first-run',...rendererArgs,
   '--window-size=1600,1000','--remote-debugging-port='+port,'--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let ws;
@@ -33,7 +38,14 @@ try{
     if(r.result?.exceptionDetails)throw new Error(JSON.stringify(r.result.exceptionDetails));
     return r.result?.result?.value;
   };
+  const requests=[];
   await call('Runtime.enable');await call('Page.enable');
+  if(offline){
+    const previous=ws.onmessage;
+    ws.onmessage=e=>{previous(e);const m=JSON.parse(e.data);if(m.method==='Network.requestWillBeSent'){const u=m.params.request.url;if(!u.startsWith('file:')&&!u.startsWith('data:')&&!u.startsWith('blob:')&&u!=='about:blank'&&!u.startsWith(baseUrl))requests.push(u);}};
+    await call('Network.enable');
+    if(baseUrl.startsWith('file:'))await call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  }
   await call('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});
 
   const keyInfo=k=>{
@@ -46,6 +58,7 @@ try{
   const down=k=>call('Input.dispatchKeyEvent',{type:'keyDown',...keyInfo(k)});
   const up=k=>call('Input.dispatchKeyEvent',{type:'keyUp',...keyInfo(k)});
   const key=async k=>{await down(k);await up(k);await sleep(120);};
+  const displayed=()=>ev("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))");
   const snapshot=async()=>{
     await key('P');
     const s=await ev("JSON.parse(localStorage.getItem('wens-cabs-save')||'null')");
@@ -53,7 +66,7 @@ try{
     return s;
   };
   const open=async()=>{
-    await call('Page.navigate',{url:'http://localhost:5176/'});
+    await call('Page.navigate',{url:baseUrl+'?reload='+Date.now()});
     for(let i=0;i<50;i++){await sleep(200);if(await ev("!!document.querySelector('canvas')"))break;}
     await sleep(500);
     assert.equal(await ev("!document.getElementById('title-screen').hidden"),true,'title screen opens');
@@ -149,11 +162,11 @@ try{
   const opening=await ev("document.getElementById('advice').textContent");
   console.log('Opening advice:',opening);
   await key('Q');await key('1');
-  await down('W');await sleep(50);
+  await down('W');await sleep(50);await displayed();
   const before=await ev("[...document.querySelectorAll('[data-draft].chosen')].map(e=>Number(e.dataset.draft))[0]");
   await key('Q');
-  await up('W');
-  await key('4');await sleep(150);
+  await up('W');await displayed();
+  await key('4');await sleep(150);await displayed();
   s=await snapshot();
   const after=before===2?4:before===4?6:2;
   assert.equal(route(s,0,3)?.fare,after,'Q pressed again while holding W changes draft fare');
@@ -187,15 +200,23 @@ try{
   assert.ok(fleet(s).some(c=>c.dispatch===0||c.at===0),'dispatched car goes to Apartments');
   console.log('Space + 1: dispatched free cars to Apartments');
 
+  const openBookmark=async(level,query)=>{
+    await call('Page.navigate',{url:baseUrl+query+'&reload='+Date.now()});
+    if(!offline)return;
+    for(let i=0;i<50;i++){await sleep(100);if(await ev("!!document.querySelector('canvas')"))break;}
+    await sleep(300);
+    await ev("document.getElementById('"+(level===4?'practice-big':'practice-share')+"').click()");
+  };
   for(const [level,width,height] of [[3,1600,1000],[4,1280,720]]){
     await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-    await call('Page.navigate',{url:'http://localhost:5176/?bookmark='+level});
+    await openBookmark(level,'?bookmark='+level);
     await sleep(1200);
     await key('P');
     s=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
     assert.equal(s.level,level,'opened later bookmark');
     await key('Q');
-    const g1=await point('Apartments Garage'),g2=await point('Station Garage');
+    const garagePoint=id=>ev("(()=>{const e=document.querySelector('.labels [data-garage=\""+id+"\"]');if(!e||e.hidden)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
+    const g1=await garagePoint(0),g2=await garagePoint(4);
     assert.ok(g1&&g2,'garage badges are visible');
     for(const g of [g1,g2]){
       await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:g.x,y:g.y});
@@ -231,7 +252,7 @@ try{
 
   // Select a whole route and move all of its cars with one order.
   await call('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});
-  await call('Page.navigate',{url:'http://localhost:5176/?bookmark=3'});
+  await openBookmark(3,'?bookmark=3');
   await sleep(1200);
   await key('P');
   s=JSON.parse(await ev("localStorage.getItem('wens-cabs-save')"));
@@ -275,6 +296,7 @@ try{
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
   assert.deepEqual(errors,[]);
+  assert.deepEqual(requests,[],'standalone game makes no external requests');
   console.log('Controls passed.');
 }finally{
   try{ws?.close();}catch{}

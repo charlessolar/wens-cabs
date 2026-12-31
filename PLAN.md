@@ -1,5 +1,7 @@
 # PLAN — Wen's Cabs
 
+Current status: Charles asked to continue past the Phase 2 gate. The full evening, practice shifts, ceramic presentation, sound and offline play.html are now available. See the latest LOG.md entry for what remains unfinished. The entries below preserve the earlier planning history.
+
 Book: [llms.txt](https://taketurn.favur.dev/book/llms.txt) · [genre-tycoon.md](https://taketurn.favur.dev/book/genre-tycoon.md) · [genre-simulation.md](https://taketurn.favur.dev/book/genre-simulation.md). Chapters below are beside these; use the local copies. Budget: 60 minutes after setup.
 
 ## Milestones

@@ -1,5 +1,23 @@
 # Wen's Cabs — Log
 
+## 2026-12-30 — Ceramic city, sound and offline game
+
+**What got better.** Pitch A now has a 3D glazed-ceramic city, distinct venues and cars, crowds across the canal, original synthesized music and effects, saved settings, opening hints, a celebration banner, and ending statistics. The title screen offers all four later practice shifts. The whole city stays in view. play.html and docs/ contain the offline game.
+
+**Results.** 39 tests, coverage and build passed; offline browser controls passed. Details are in FUN.md.
+
+**What went wrong.** The first camera still cut off part of the city at the start. The final camera shows the whole city throughout. Software-rendered browser tests were slow and twice failed on timing; the hardware-rendered run passed.
+
+## Unfinished
+
+- The Phase 2 fun gate has not been confirmed by three fresh players. Fresh-player and independent code reviews of later phases were not run.
+- taketurn/casual.py was not written. No concept images or concept-art review were made; the art was drawn directly in code.
+- The remaining live TakeTurn soaks, final TakeTurn replay checks, exported videos and clips were not completed. The live level 5 soak lost 5 of 8 runs.
+- Nobody has listened to the music and effects. The biggest moment celebrates visually but does not stop game time.
+- Some short shifts remain unbalanced: buying many vehicles or using a fixed route can still win. See the earlier measurements in FUN.md. On seed 8 of the full evening, script.py previously failed to collect Bao even though the on-screen advice named a car.
+- The game is designed for desktop keyboard and mouse; a full manual human playthrough of the final build was not recorded.
+- The game has not been published and no release feedback has been requested.
+
 ## 2026-12-30 — Phase 2 second revision: fleet orders and later choices
 
 **What got better.** The player now commands routes and garages, has later investments, decides which cars may be lent, and gets clearer festival, status and loss messages. Pitch A is unchanged. A gray title screen, saving and continuing, practice shifts, and a return path from the ending were added so a full game can be played from title to end.
